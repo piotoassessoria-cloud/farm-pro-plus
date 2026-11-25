@@ -1,0 +1,976 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ==========================================
+// AUTENTICAÇÃO E MULTI-CONTA
+// ==========================================
+
+/// Ambiente isolado (fazenda / produtor). Dados de negócio ficam por contaId.
+model Conta {
+  id        String   @id @default(uuid())
+  nome      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Utilizador do sistema (login centralizado no SQLite).
+model Usuario {
+  id           String    @id @default(uuid())
+  nome         String
+  email        String    @unique
+  senhaHash    String
+  /// ADMIN | PRODUTOR | OPERADOR | CONTADOR
+  funcao       String    @default("OPERADOR")
+  ativo        Boolean   @default(true)
+  /// Conta/ambiente ao qual o utilizador pertence
+  contaId      String    @default("default")
+  ultimoAcesso DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([contaId])
+}
+
+// ==========================================
+// CADASTROS BASE E FISCAL (EXISTENTES)
+// ==========================================
+
+/// Configurações gerais do emissor (numeração, ambiente, Funrural, contador).
+model ConfiguracaoEmissor {
+  id               String   @id @default("default")
+  /// Série da NF-e (CPF: 920–969; CNPJ: 1–889). Alias lógico: serieNfe.
+  serieAtual       Int      @default(920)
+  /// Último número de NF-e usado/autorizado nesta série (próximo = max(este, max no banco) + 1).
+  ultimoNumeroNfe  Int      @default(0)
+  /// Série do MDF-e (CPF: 920–969; CNPJ: 1–889).
+  serieMdfe        Int      @default(920)
+  /// Último número de MDF-e usado/autorizado nesta série.
+  ultimoNumeroMdfe Int      @default(0)
+  /// 1 = Produção, 2 = Homologação
+  ambienteSefaz    Int      @default(1)
+  aliquotaFunrural Float    @default(1.5)
+  contadorNome     String?  @default("")
+  contadorCnpj     String?  @default("")
+  contadorEmail    String?  @default("")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model Produtor {
+  id                  String               @id
+  nome                String
+  documento           String
+  inscricaoEstadual   String               @default("")
+  inscricoesEstaduais String               @default("[]")
+  telefone            String               @default("")
+  endereco            String               @default("")
+  cep                 String               @default("")
+  bairro              String               @default("")
+  municipio           String               @default("")
+  numero              String               @default("")
+  complemento         String               @default("")
+  uf                  String?
+  certificado         String?
+  certificadoPfx      String?
+  certificadoSenha    String?
+  certificadoArquivo  String?
+  /// Subject CN extraído do A1 no upload.
+  certificadoTitular  String?
+  /// CPF/CNPJ lido do certificado (pode diferir do cadastro em procuração).
+  certificadoDocumento String?
+  /// Data de validade (notAfter) do A1.
+  certificadoValidade DateTime?
+  /// true se CPF/CNPJ do A1 difere do documento do produtor (procuração/matriz).
+  certificadoDocDiverge Boolean @default(false)
+  diasVencimento      Int?
+  vencimento          String?
+  ativo               Boolean              @default(true)
+  envioAutomatico     Boolean              @default(false)
+  contaId             String               @default("default")
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  notas               NotaFiscal[]
+  nfeRecebidas        NfeRecebida[]
+  lancamentos         LancamentoFinanceiro[]
+
+  @@index([contaId])
+}
+
+model Propriedade {
+  id                String      @id
+  nome              String
+  inscricaoEstadual String      @default("")
+  municipioUf       String      @default("")
+  areaHa            Float       @default(0)
+  ativo             Boolean     @default(true)
+  contaId           String      @default("default")
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  talhoes           Talhao[]
+  documentos        Documento[]
+  matriculas        MatriculaImovel[]
+
+  @@index([contaId])
+}
+
+/// Matrícula de imóvel (cartório) — uma propriedade pode ter várias.
+model MatriculaImovel {
+  id            String      @id @default(uuid())
+  numero        String
+  cartorio      String      @default("")
+  comarca       String      @default("")
+  areaHa        Float?
+  propriedadeId String
+  propriedade   Propriedade @relation(fields: [propriedadeId], references: [id], onDelete: Cascade)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([propriedadeId])
+  @@index([numero])
+}
+
+model Cliente {
+  id                String               @id
+  nome              String
+  documento         String
+  inscricaoEstadual String               @default("")
+  municipioUf       String               @default("")
+  endereco          String               @default("")
+  cep               String               @default("")
+  bairro            String               @default("")
+  municipio         String               @default("")
+  numero            String               @default("")
+  complemento       String               @default("")
+  uf                String               @default("")
+  telefone          String               @default("")
+  email             String               @default("")
+  indicadorIe       String?
+  ativo             Boolean              @default(true)
+  envioAutomatico   Boolean              @default(false)
+  contaId           String               @default("default")
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  lancamentos       LancamentoFinanceiro[]
+  pedidosCompra     PedidoCompra[]
+
+  @@index([contaId])
+}
+
+model Produto {
+  id               String   @id
+  descricao        String
+  ncm              String   @default("")
+  unidade          String   @default("KG")
+  quantidade       Float    @default(1)
+  valorUnitario    Float    @default(0)
+  ativo            Boolean  @default(true)
+  cfop             String?
+  cst              String?
+  aliquotaIcms     Float?
+  reducaoIcms      Float?
+  diferimentoIcms  Float?
+  aliquotaFcp      Float?
+  baseStRetido     Float?
+  aliquotaSt       Float?
+  icmsStRetido     Float?
+  icmsSubstituto   Float?
+  ibsCbs           String?
+  icmsDesonerado   Boolean  @default(false)
+  incluirDescricao Boolean  @default(false)
+  contaId          String   @default("default")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([contaId])
+}
+
+model NotaFiscal {
+  id                  String   @id
+  numeroNota          Int
+  serie               Int
+  chaveAcesso         String
+  dataEmissao         String
+  produtorId          String
+  propriedadeId       String
+  clienteId           String
+  status              String
+  /// PENDENTE | EM_REVISAO | PROCESSADA_FAZENDA | PROCESSADA_TRANSPORTE
+  statusProcessamento String   @default("PENDENTE")
+  /// EMITIDA | RECEBIDA_CONTRA
+  origemNota          String   @default("EMITIDA")
+  total               Float    @default(0)
+  payload             String
+  contaId             String   @default("default")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  produtor            Produtor @relation(fields: [produtorId], references: [id], onDelete: Cascade)
+
+  @@index([chaveAcesso])
+  @@index([status])
+  @@index([produtorId])
+  @@index([statusProcessamento])
+  @@index([origemNota])
+  @@index([contaId])
+}
+
+/// NF-e emitidas contra o produtor (DistDFe / SEFAZ) — isoladas por conta.
+model NfeRecebida {
+  id                  String    @id @default(uuid())
+  /// Chave única por conta (mesma chave pode existir em contas diferentes).
+  chaveAcesso         String
+  numeroNota          Int       @default(0)
+  serie               Int       @default(0)
+  cnpjEmitente        String    @default("")
+  nomeEmitente        String    @default("")
+  ieEmitente          String    @default("")
+  ieDestinatario      String    @default("")
+  dataEmissao         DateTime
+  valorTotal          Float     @default(0)
+  /// PENDENTE | EM_REVISAO | PROCESSADA_FAZENDA | PROCESSADA_TRANSPORTE | IGNORADA_PESSOAL
+  statusProcessamento String    @default("PENDENTE")
+  payloadXml          String    @default("")
+  nsu                 String    @default("")
+  protocolo           String    @default("")
+  cSitNFe             String    @default("1")
+  resumo              Boolean   @default(true)
+  cancelada           Boolean   @default(false)
+  conferencia         String    @default("pendente")
+  manifestoJson       String?
+  manifestacaoJson    String?
+  produtorId          String?
+  produtor            Produtor? @relation(fields: [produtorId], references: [id], onDelete: SetNull)
+  contaId             String    @default("default")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@unique([contaId, chaveAcesso])
+  @@index([contaId])
+  @@index([statusProcessamento])
+  @@index([dataEmissao])
+  @@index([produtorId])
+  @@index([nomeEmitente])
+  @@index([cnpjEmitente])
+}
+
+/// Cursor NSU da distribuição DF-e — isolado por conta + CPF/CNPJ + ambiente.
+model DfeNsuCursor {
+  id           String   @id @default(uuid())
+  /// Conta (fazenda) dona do cursor — nunca global entre produtores.
+  contaId      String   @default("default")
+  documento    String
+  ambiente     String
+  ultNSU       String   @default("000000000000000")
+  maxNSU       String   @default("000000000000000")
+  consultadoEm DateTime @default(now())
+  cStat        String   @default("")
+
+  @@unique([contaId, documento, ambiente])
+  @@index([documento])
+  @@index([contaId])
+}
+
+// ==========================================
+// MÓDULO DE PLANTIO, SAFRAS E TALHÕES
+// ==========================================
+
+model Safra {
+  id             String             @id @default(uuid())
+  nome           String             // Ex: "Safra 2026/2027"
+  cultura        String             // Ex: "Soja", "Milho Safrinha"
+  dataInicio     DateTime
+  dataFim        DateTime?
+  status         String             @default("EM_ANDAMENTO") // PLANEJADA, EM_ANDAMENTO, CONCLUIDA
+  contaId        String             @default("default")
+  talhoes        Talhao[]
+  operacoes      RegistroOperacao[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@index([contaId])
+}
+
+model Talhao {
+  id             String             @id @default(uuid())
+  nome           String             // Ex: "Talhão 01 - Baixada"
+  areaHectares   Float
+  propriedadeId  String
+  safraId        String
+  propriedade    Propriedade        @relation(fields: [propriedadeId], references: [id], onDelete: Cascade)
+  safra          Safra              @relation(fields: [safraId], references: [id], onDelete: Cascade)
+  operacoes      RegistroOperacao[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+}
+
+model RegistroOperacao {
+  id             String                @id @default(uuid())
+  safraId        String
+  safra          Safra                 @relation(fields: [safraId], references: [id], onDelete: Cascade)
+  talhaoId       String
+  talhao         Talhao                @relation(fields: [talhaoId], references: [id], onDelete: Cascade)
+  tipoOperacao   String                // PLANTIO, PULVERIZACAO, ADUBACAO, COLHEITA
+  dataOperacao   DateTime
+  observacao     String?
+  /// Colheita: volume em kg (preenchido mesmo quando lançado em sacas)
+  volumeKg       Float?
+  /// Colheita: equivalente em sacas de 60 kg
+  volumeSacas    Float?
+  insumosUsados  MovimentacaoEstoque[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([safraId])
+  @@index([talhaoId])
+}
+
+// ==========================================
+// MÓDULO DE ESTOQUE E ALMOXARIFADO
+// ==========================================
+
+model ItemEstoque {
+  id             String                @id @default(uuid())
+  nome           String                // Ex: "Glifosato 480", "Semente Soja M6410"
+  categoria      String                // INSUMO, SEGURO, COMBUSTIVEL, GRAO_COLHEITA
+  ncm            String?               @default("")
+  unidadeMedida  String                @default("KG") // L, KG, SC, TON
+  quantidade     Float                 @default(0)
+  custoMedio     Float                 @default(0)
+  contaId        String                @default("default")
+  movimentacoes  MovimentacaoEstoque[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([contaId])
+}
+
+model MovimentacaoEstoque {
+  id                 String            @id @default(uuid())
+  itemId             String
+  item               ItemEstoque       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  tipo               String            // ENTRADA, SAIDA, AJUSTE
+  quantidade         Float
+  valorUnitario      Float             @default(0)
+  origem             String            // COMPRA_XML, APLICACAO_CAMPO, COLHEITA_CAMPO, VENDA_NFE
+  registroOperacaoId String?
+  registroOperacao   RegistroOperacao? @relation(fields: [registroOperacaoId], references: [id])
+  /// NF-e de venda que originou a baixa (idempotência)
+  notaFiscalId       String?
+  /// Denormalizados para apuração / isolamento multi-fazenda
+  contaId            String?
+  safraId            String?
+  talhaoId           String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  @@index([contaId])
+  @@index([safraId])
+  @@index([talhaoId])
+  @@index([registroOperacaoId])
+  @@index([notaFiscalId])
+}
+
+// ==========================================
+// CENTRO DE CUSTOS DA FAZENDA
+// ==========================================
+
+model CentroCusto {
+  id          String                 @id @default(uuid())
+  contaId     String                 @default("default")
+  nome        String
+  /// FAZENDA | FROTA | ADMIN
+  tipo        String                 @default("FAZENDA")
+  /// Slug estável opcional (ex.: PLANTIO_SEMENTES, FROTA)
+  codigo      String                 @default("")
+  ativo       Boolean                @default(true)
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+  lancamentos LancamentoFinanceiro[]
+
+  @@unique([contaId, codigo])
+  @@index([contaId])
+  @@index([contaId, tipo])
+}
+
+// ==========================================
+// MÓDULO FINANCEIRO (CONTAS A PAGAR / RECEBER)
+// ==========================================
+
+model LancamentoFinanceiro {
+  id             String            @id @default(uuid())
+  descricao      String
+  tipo           String            // PAGAR, RECEBER
+  categoria      String            // ADUBO, COMBUSTIVEL, MAO_DE_OBRA, VENDA_GRAOS
+  valor          Float
+  dataVencimento DateTime
+  dataPagamento  DateTime?
+  status         String            @default("PENDENTE") // PENDENTE, PAGO, CANCELADO
+  clienteId      String?
+  cliente        Cliente?          @relation(fields: [clienteId], references: [id])
+  produtorId     String?
+  produtor       Produtor?         @relation(fields: [produtorId], references: [id])
+  /// Vínculo opcional com origem operacional (ex.: DESPESA_TRANSPORTE, RECEITA_FRETE)
+  origemTipo     String?
+  origemId       String?
+  /// Centro de custo opcional (null = Sem centro / legado)
+  centroCustoId  String?
+  centroCusto    CentroCusto?      @relation(fields: [centroCustoId], references: [id], onDelete: SetNull)
+  contaId        String            @default("default")
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([contaId])
+  @@index([centroCustoId])
+
+  @@unique([origemTipo, origemId])
+  @@index([origemTipo, origemId])
+}
+
+// ==========================================
+// MÓDULO DE RH E MÃO DE OBRA
+// ==========================================
+
+model Funcionario {
+  id             String              @id @default(uuid())
+  nome           String
+  cpf            String              @default("")
+  cargo          String              // OPERADOR_MAQUINA, DIARISTA, CAMPEIRO, GERENTE, MOTORISTA
+  tipoContrato   String              // CLT, DIARISTA, PRESTADOR
+  valorDiaria    Float?              @default(0)
+  salarioFixo    Float?              @default(0)
+  /// FIXO_CLT | COMISSAO_FRETE | MISTO | DIARISTA
+  tipoRemuneracao String             @default("FIXO_CLT")
+  /// Percentual de comissão sobre o frete (ex.: 10 = 10%)
+  percentualComissao Float?          @default(0)
+  /// FRETE_BRUTO | FRETE_LIQUIDO (desconta combustível/pedágio da viagem)
+  baseComissao   String              @default("FRETE_BRUTO")
+  /// Centro padrão ao gerar diária/folha (FAZENDA: MAO_OBRA_ADMIN | FROTA)
+  centroCustoId  String?
+  safraId        String?
+  contaId        String              @default("default")
+  apontamentos   ApontamentoDiaria[]
+  documentos     Documento[]
+  motoristas     Motorista[]
+  itensFolha     ItemFolhaMotorista[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  /// CPF único por conta quando informado (vazio permitido 1x por conta)
+  @@unique([contaId, cpf])
+  @@index([contaId])
+  @@index([centroCustoId])
+  @@index([cpf])
+  @@index([tipoRemuneracao])
+}
+
+model ApontamentoDiaria {
+  id              String           @id @default(uuid())
+  funcionarioId   String
+  funcionario     Funcionario      @relation(fields: [funcionarioId], references: [id], onDelete: Cascade)
+  data            DateTime
+  descricaoTarefa String
+  valorPago       Float
+  statusPagamento String           @default("PENDENTE")
+  centroCustoId   String?
+  safraId         String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([centroCustoId])
+}
+
+/// Máquinas e implementos agrícolas (horímetro) — separado da frota rodoviária (KM).
+model MaquinaAgricola {
+  id              String   @id @default(uuid())
+  nome            String
+  /// TRATOR | COLHEITADEIRA | PULVERIZADOR | PLANTADEIRA | UTILITARIO_RURAL | IMPLEMENTO | OUTRO
+  tipo            String
+  marca           String   @default("")
+  modelo          String   @default("")
+  ano             Int?
+  /// Horímetro atual em horas
+  horimetroAtual  Float    @default(0)
+  /// Intervalo de revisão preventiva (horas)
+  revisaoCadaHoras Float?
+  horimetroUltimaRevisao Float?
+  ativo           Boolean  @default(true)
+  contaId         String   @default("default")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([contaId])
+  @@index([tipo])
+}
+
+// ==========================================
+// MÓDULO DE COMPRAS E PEDIDOS
+// ==========================================
+
+model PedidoCompra {
+  id             String           @id @default(uuid())
+  fornecedorId   String?
+  fornecedor     Cliente?         @relation(fields: [fornecedorId], references: [id])
+  dataPedido     DateTime         @default(now())
+  valorTotal     Float            @default(0)
+  status         String           @default("PENDENTE") // PENDENTE, RECEBIDO, CANCELADO
+  /// Chave de acesso da NF-e importada (SEFAZ / XML contra o produtor)
+  chaveAcessoNfe String?
+  notaFiscalId   String?
+  contaId        String           @default("default")
+  itens          ItemPedido[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([chaveAcessoNfe])
+  @@index([notaFiscalId])
+  @@index([contaId])
+}
+
+model ItemPedido {
+  id             String           @id @default(uuid())
+  pedidoId       String
+  pedido         PedidoCompra     @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  descricao      String
+  quantidade     Float
+  valorUnitario  Float
+  ncm            String?          @default("")
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+// ==========================================
+// MÓDULO DE TRANSPORTES, FROTA E FRETE
+// ==========================================
+
+model Veiculo {
+  id              String             @id @default(uuid())
+  placa           String
+  modelo          String // Ex: "FH 540", "Constellation 24.280"
+  marca           String // Ex: "Volvo", "Volkswagen"
+  ano             Int?
+  tipo            String // CAMINHAO, CARRETA, TRATOR, UTV, UTILITARIO
+  renavam         String?            @default("")
+  chassi          String?            @default("")
+  antt            String?            @default("")
+  hodometroAtual  Float              @default(0)
+  capacidadeCarga Float?             @default(0)
+  /// Extras do MDF-e (UF, tara, tpRod/tpCar, proprietário) em JSON
+  mdfeJson        String?
+  ativo           Boolean            @default(true)
+  contaId         String             @default("default")
+  viagens         ViagemOperacional[]
+  abastecimentos  Abastecimento[]
+  manutencoes     ManutencaoVeiculo[]
+  documentos      Documento[]
+
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  /// Placa única por conta (mesmo veículo pode existir em fazendas distintas)
+  @@unique([contaId, placa])
+  @@index([contaId])
+  @@index([placa])
+}
+
+// ==========================================
+// GESTÃO DE DOCUMENTOS E ANEXOS
+// ==========================================
+
+/// Anexos locais (PDF/imagem) vinculados a propriedade, veículo ou funcionário.
+model Documento {
+  id             String       @id @default(uuid())
+  titulo         String
+  /// PROPRIEDADES | VEICULOS | MAQUINARIOS | FUNCIONARIOS | CONTRATOS | COMPROVANTES | DOCUMENTOS_PESSOAIS
+  categoria      String
+  subcategoria   String       @default("")
+  caminhoArquivo String
+  nomeArquivo    String
+  mimeType       String       @default("")
+  tamanhoBytes   Int          @default(0)
+  dataValidade   DateTime?
+  /// Área declarada no documento (pode diferir da área real da propriedade). Só faz sentido em PROPRIEDADES.
+  areaDeclaradaHa Float?
+  /// Data de emissão do documento (título, CAR, ITR etc.). Só faz sentido em PROPRIEDADES.
+  dataEmissao    DateTime?
+  propriedadeId  String?
+  propriedade    Propriedade? @relation(fields: [propriedadeId], references: [id], onDelete: SetNull)
+  veiculoId      String?
+  veiculo        Veiculo?     @relation(fields: [veiculoId], references: [id], onDelete: SetNull)
+  funcionarioId  String?
+  funcionario    Funcionario? @relation(fields: [funcionarioId], references: [id], onDelete: SetNull)
+  /// Rastreio idempotente do conjunto rodoviário (ex.: conjunto_<id>_aet_PA)
+  origemConjuntoKey String?
+  contaId        String       @default("default")
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  /// Vínculos extras (contratos → um ou mais itens).
+  vinculos       DocumentoVinculo[]
+
+  @@unique([contaId, origemConjuntoKey])
+  @@index([categoria])
+  @@index([titulo])
+  @@index([dataValidade])
+  @@index([propriedadeId])
+  @@index([veiculoId])
+  @@index([funcionarioId])
+  @@index([contaId])
+  @@index([origemConjuntoKey])
+}
+
+/// Contrato (e similares) pode apontar para vários itens: propriedades, veículos, funcionários.
+model DocumentoVinculo {
+  id          String    @id @default(uuid())
+  documentoId String
+  documento   Documento @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+  /// PROPRIEDADE | VEICULO | FUNCIONARIO
+  tipo        String
+  alvoId      String
+  createdAt   DateTime  @default(now())
+
+  @@unique([documentoId, tipo, alvoId])
+  @@index([documentoId])
+  @@index([tipo, alvoId])
+}
+
+/// Subcategorias cadastráveis (ex.: Documentos Pessoais — CPF, RG, etc. conforme a necessidade).
+model DocumentoSubcategoria {
+  id        String   @id @default(uuid())
+  categoria String
+  nome      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([categoria, nome])
+  @@index([categoria])
+}
+
+/// Naturezas de operação (CFOP) cadastradas no SQLite local.
+model NaturezaOperacao {
+  id            String   @id @default(uuid())
+  descricao     String
+  cfopPadrao    String
+  ativo         Boolean  @default(true)
+  origemUf      String   @default("")
+  destinoUf     String   @default("")
+  quandoProduto String   @default("")
+  contaId       String   @default("default")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([cfopPadrao])
+  @@index([ativo])
+  @@index([contaId])
+}
+
+model Motorista {
+  id            String             @id @default(uuid())
+  nome          String
+  cpf           String
+  cnh           String             @default("")
+  categoriaCnh  String             @default("E")
+  vencimentoCnh DateTime?
+  telefone      String             @default("")
+  ativo         Boolean            @default(true)
+  /// Vínculo opcional com Funcionario (RH) — sync por CPF na mesma conta
+  funcionarioId String?
+  funcionario   Funcionario?       @relation(fields: [funcionarioId], references: [id], onDelete: SetNull)
+  /// FIXO_CLT | COMISSAO_FRETE | MISTO | DIARISTA
+  tipoRemuneracao String           @default("COMISSAO_FRETE")
+  salarioBase   Float?             @default(0)
+  percentualComissao Float?        @default(0)
+  /// FRETE_BRUTO | FRETE_LIQUIDO
+  baseComissao  String             @default("FRETE_BRUTO")
+  contaId       String             @default("default")
+  viagens       ViagemOperacional[]
+  itensFolha    ItemFolhaMotorista[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  /// CPF único por conta (evita P2002 entre produtores distintos)
+  @@unique([contaId, cpf])
+  @@index([contaId])
+  @@index([cpf])
+  @@index([funcionarioId])
+  @@index([tipoRemuneracao])
+}
+
+/// Pré-folha / extrato do motorista (comissões, diárias, vales, salário).
+model ItemFolhaMotorista {
+  id             String      @id @default(uuid())
+  contaId        String      @default("default")
+  funcionarioId  String
+  funcionario    Funcionario @relation(fields: [funcionarioId], references: [id], onDelete: Cascade)
+  motoristaId    String?
+  motorista      Motorista?  @relation(fields: [motoristaId], references: [id], onDelete: SetNull)
+  /// SALARIO_CLT | COMISSAO_FRETE | DIARIA | ADIANTAMENTO_VALE | COMISSAO_AVULSA | OUTRO
+  tipo           String
+  descricao      String
+  data           DateTime
+  /// Sempre positivo; use natureza CREDITO/DESCONTO
+  valor          Float
+  /// CREDITO | DESCONTO
+  natureza       String      @default("CREDITO")
+  /// PENDENTE | PAGO | CANCELADO
+  status         String      @default("PENDENTE")
+  competencia    String      @default("")
+  freteId        String?
+  veiculoPlaca   String?
+  despesaId      String?
+  clienteRota    String?
+  /// Origem estável para idempotência (ex.: COMISSAO_FRETE + freteId)
+  origemTipo     String?
+  origemId       String?
+  fechamentoId   String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@unique([origemTipo, origemId])
+  @@index([contaId])
+  @@index([funcionarioId])
+  @@index([motoristaId])
+  @@index([competencia])
+  @@index([status])
+  @@index([data])
+  @@index([freteId])
+  @@index([despesaId])
+}
+
+/// Viagens operacionais (módulo anterior). Mantém a tabela SQLite legada.
+model ViagemOperacional {
+  id           String     @id @default(uuid())
+  codigoViagem Int        @unique
+  veiculoId    String
+  veiculo      Veiculo    @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  motoristaId  String?
+  motorista    Motorista? @relation(fields: [motoristaId], references: [id], onDelete: SetNull)
+  origem       String
+  destino      String
+  tipoCarga    String
+  pesoKg       Float      @default(0)
+  valorFrete   Float      @default(0)
+  valorPedagio Float      @default(0)
+  dataSaida    DateTime
+  dataChegada  DateTime?
+  kmInicial    Float      @default(0)
+  kmFinal      Float?
+  status       String     @default("PLANEJADA")
+  observacao   String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@index([status])
+  @@index([veiculoId])
+  @@index([motoristaId])
+  @@map("ViagemFrete")
+}
+
+model Abastecimento {
+  id              String   @id @default(uuid())
+  veiculoId       String
+  veiculo         Veiculo  @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  data            DateTime
+  litros          Float
+  valorLitro      Float    @default(0)
+  valorTotal      Float    @default(0)
+  hodometro       Float
+  posto           String?  @default("")
+  tipoCombustivel String   @default("DIESEL") // DIESEL, GASOLINA, ETANOL, ARLA
+  tanqueCheio     Boolean  @default(true)
+  /// Vínculo com DespesaTransporte (sync Custos → Abastecimento)
+  despesaId       String?  @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([veiculoId])
+  @@index([data])
+}
+
+model ManutencaoVeiculo {
+  id               String    @id @default(uuid())
+  veiculoId        String
+  veiculo          Veiculo   @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  tipo             String // PREVENTIVA, CORRETIVA, REVISAO, PNEU, OLEO, BATERIA
+  descricao        String
+  data             DateTime
+  hodometro        Float     @default(0)
+  valor            Float     @default(0)
+  oficina          String?   @default("")
+  proximaRevisaoKm Float?
+  /// Validade por data (ex.: bateria) — alternativa ao KM.
+  proximaRevisaoData DateTime?
+  status           String    @default("CONCLUIDA") // AGENDADA, EM_ANDAMENTO, CONCLUIDA
+  /// PDF/foto da OS ou recibo anexado
+  anexoArquivo     String?
+  /// Vínculo com DespesaTransporte (sync Custos → OS)
+  despesaId        String?   @unique
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([veiculoId])
+  @@index([data])
+}
+
+// ==========================================
+// PLANILHA DE CONTROLE DE TRANSPORTES 2026
+// ==========================================
+
+/// Receitas de frete (planilha 2026). Sacas = qtdKg / 60. Tabela nova (ReceitaFrete).
+model ViagemFrete {
+  id             String   @id @default(uuid())
+  codigoViagem   String // Ex: "A11-013"
+  data           DateTime
+  veiculoPlaca   String
+  motoristaId    String?
+  motoristaNome  String
+  origem         String
+  destino        String
+  produto        String
+  nf             String?
+  nfComplementar String?
+  danfeArquivo   String? // Caminho legado (DANFE/PDF)
+  comprovanteCfArquivo String? // Comprovante de frete (CF)
+  cteArquivo     String? // CT-e
+  romaneioArquivo String? // Romaneio
+  reciboArquivo  String? // Recibo
+  qtdKg          Float    @default(0)
+  sacas          Float    @default(0)
+  valorSaca      Float    @default(0)
+  freteTotal     Float    @default(0)
+  valorPedagio   Float    @default(0)
+  kmInicial      Float    @default(0)
+  kmFinal        Float?
+  status         String   @default("PLANEJADA") // PLANEJADA, EM_TRANSITO, CONCLUIDA, CANCELADA
+  fechado        Boolean  @default(true)
+  /// COMERCIAL (padrão) | PROPRIO_FAZENDA (rateio gerencial Frota → Fazenda)
+  tipoOperacao   String   @default("COMERCIAL")
+  /// Centro de custo da fazenda (quando PROPRIO_FAZENDA)
+  centroCustoFazendaId String?
+  safraId        String?
+  /// Custo/valor de rateio interno (pode diferir do frete comercial)
+  custoRateioInterno Float?
+  contaId        String   @default("default")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([veiculoPlaca])
+  @@index([codigoViagem])
+  @@index([data])
+  @@index([motoristaNome])
+  @@index([motoristaId])
+  @@index([status])
+  @@index([contaId])
+  @@index([tipoOperacao])
+  @@index([centroCustoFazendaId])
+  @@index([safraId])
+  @@map("ReceitaFrete")
+}
+
+model DespesaTransporte {
+  id                  String     @id @default(uuid())
+  data                DateTime
+  detalheDespesa      String     // Ex: "ALINHAMENTO E BALANCEAMENTO", "ARLA 20 LT"
+  qtd                 Float      @default(1)
+  valor               Float      @default(0)
+  hodometroKm         Float?     @default(0)
+  veiculoPlaca        String
+  motoristaId         String?
+  motoristaNome       String?
+  comprovante         String?    // Anexo genérico (comprovante/foto)
+  reciboArquivo       String?    // Anexo do recibo (PDF/foto)
+  ordemServicoArquivo String?    // Anexo da ordem de serviço
+  reciboNf            String?    // Número do recibo ou NF
+  categoria           String     // DIESEL, ARLA, MANUTENCAO, PNEUS, SEGUROS, FOLHA, IMPOSTOS, COMISSOES, INVESTIMENTO
+  tipoManutencao      String?    // PREVENTIVA, CORRETIVA, REVISAO, OLEO, BATERIA (quando categoria = MANUTENCAO)
+  /// Próximo KM de alerta (óleo/revisão). Bateria usa validadeEm.
+  kmTroca             Float?
+  /// Validade por data (ex.: bateria).
+  validadeEm          DateTime?
+  fechado             Boolean    @default(true)
+  codigoViagem        String?    // Vínculo opcional com a viagem
+  chaveAcessoNfe      String?
+  notaFiscalId        String?
+  /// Rateio gerencial: repassa o custo da frota para centro de custo da fazenda
+  ratearParaFazenda   Boolean    @default(false)
+  centroCustoFazendaId String?
+  safraId             String?
+  contaId             String     @default("default")
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@index([veiculoPlaca])
+  @@index([categoria])
+  @@index([data])
+  @@index([codigoViagem])
+  @@index([contaId])
+  @@index([motoristaId])
+  @@index([chaveAcessoNfe])
+  @@index([notaFiscalId])
+  @@index([validadeEm])
+  @@index([ratearParaFazenda])
+  @@index([centroCustoFazendaId])
+}
+
+model ManutencaoPreventiva {
+  id                  String     @id @default(uuid())
+  data                DateTime
+  hodometro           Float      // KM no momento do lançamento
+  oficina             String?    @default("")
+  doc                 String?    @default("")
+  placa               String
+  sistema             String     // MOTOR, TRANSMISSAO, FREIOS, SUSPENSAO, RODAGEM, PNEUS, ACOPLAMENTO, ELETRICA
+  itemServico         String     // Ex: "TECNIL 5 RODAS", "NOVO M765 BRIDGESTONE"
+  qtd                 Float      @default(1)
+  kmTroca             Float?     // Hodômetro limite para a próxima troca (alerta de revisão)
+  /// Validade por data (ex.: bateria) — alternativa ao KM.
+  validadeEm          DateTime?
+  fechado             Boolean    @default(true)
+  /// Vínculo com DespesaTransporte (sync Custos → Preventiva)
+  despesaId           String?    @unique
+  contaId             String     @default("default")
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@index([placa])
+  @@index([sistema])
+  @@index([validadeEm])
+  @@index([contaId])
+  @@index([contaId, placa])
+}
+
+model DocumentoFrota {
+  id                  String     @id @default(uuid())
+  motoristaId         String?
+  motoristaNome       String
+  cavaloPlaca         String     // Placa do Trator/Cavalo
+  carreta1Placa       String?    // 1ª Carreta (ex: BEH3J09)
+  dollyPlaca          String?    // Dolly (ex: BEH3J99)
+  carreta2Placa       String?    // 2ª Carreta (ex: BEH3J29)
+  cnhArquivo          String?
+  crlvCavalo          String?
+  crlvCarreta1        String?
+  crlvDolly           String?
+  crlvCarreta2        String?
+  vencimentoAetFed    DateTime?  // Vencimento AET Federal
+  aetFederalArquivo   String?
+  /// Legado: 1ª AET estadual (PA). Preferir aetsEstaduaisJson.
+  vencimentoAetEst    DateTime?
+  /// JSON: Array<{ id, uf, vencimento?, arquivo? }>
+  aetsEstaduaisJson   String?
+  apoliceSeguro       String?
+  apoliceSeguroVencimento DateTime?
+  apoliceSeguroArquivo String?
+  contratoServico     String?
+  contratoServicoArquivo String?
+  contaId             String     @default("default")
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@index([motoristaId])
+  @@index([cavaloPlaca])
+  @@index([contaId])
+}
