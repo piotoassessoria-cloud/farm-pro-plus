@@ -1,6 +1,7 @@
 'use client'
 
 import { buscarSessao, type ContaOpcaoDto, type UsuarioPublico } from '@/lib/auth-client'
+import { fetchJson } from '@/lib/api-cliente'
 
 export type ContextoContaAtiva = {
   usuario: UsuarioPublico
@@ -11,16 +12,19 @@ export type ContextoContaAtiva = {
   contas: ContaOpcaoDto[]
 }
 
+type MePayload = {
+  ok?: boolean
+  usuario?: UsuarioPublico | null
+  contas?: ContaOpcaoDto[]
+  erro?: string
+}
+
 export async function carregarContextoContaAtiva(): Promise<ContextoContaAtiva | null> {
   try {
-    const res = await fetch('/api/auth/me', { cache: 'no-store' })
-    const json = (await res.json()) as {
-      usuario?: UsuarioPublico | null
-      contas?: ContaOpcaoDto[]
-    }
-    const usuario = json.usuario || (await buscarSessao())
+    const res = await fetchJson<MePayload>('/api/auth/me', { cache: 'no-store' }, 'Falha ao ler sessão.')
+    const usuario = (res.ok ? res.data.usuario : null) || (await buscarSessao())
     if (!usuario) return null
-    const contas = Array.isArray(json.contas) ? json.contas : []
+    const contas = res.ok && Array.isArray(res.data.contas) ? res.data.contas : []
     const ativa = contas.find((c) => c.id === usuario.contaId)
     return {
       usuario,
