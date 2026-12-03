@@ -7,6 +7,7 @@ import {
   statusProcessamentoFinal,
   vincularProdutorEmNfeRecebidasSemVinculo,
 } from '@/lib/compras-nfe-recebida'
+import { xmlNfeCompleto } from '@/lib/nfe/xml-nfe-leitura'
 
 export type StatusNfeRecebida =
   | 'PENDENTE'
@@ -60,13 +61,19 @@ export async function upsertNfeRecebidaDeDocumento(dado: {
   })
   const cancelada =
     Boolean(existente?.cancelada) || doc.cSitNFe === '2' || doc.cSitNFe === '3'
-  const temXmlNovo = Boolean(doc.xml?.trim())
-  const payloadXml = temXmlNovo ? String(doc.xml) : existente?.payloadXml || ''
-  const temXmlCompleto = Boolean(payloadXml.trim())
-  const resumo = temXmlNovo
+  // Só aceita procNFe/NFe como XML novo — resumo DistDFe não sobrescreve procNFe local.
+  const xmlNovoCompleto = xmlNfeCompleto(doc.xml)
+  const temXmlNovo = xmlNovoCompleto
+  const payloadXml = temXmlNovo
+    ? String(doc.xml)
+    : xmlNfeCompleto(existente?.payloadXml)
+      ? String(existente!.payloadXml)
+      : ''
+  const temXmlCompleto = xmlNfeCompleto(payloadXml)
+  const resumo = temXmlCompleto
     ? false
     : existente
-      ? existente.resumo && !existente.payloadXml
+      ? existente.resumo || !xmlNfeCompleto(existente.payloadXml)
       : Boolean(doc.resumo)
 
   const statusProcessamento = statusAposCaptura({
@@ -141,17 +148,17 @@ export async function mesclarDocumentosNfeRecebida(
     const row = await upsertNfeRecebidaDeDocumento({ produtorId, contaId, documento })
     if (row && !antes && documento.tipo === 'nota') {
       novas += 1
-      if (row.resumo || !row.payloadXml?.trim()) {
+      if (row.resumo || !xmlNfeCompleto(row.payloadXml)) {
         novosResumos.push({ id: row.id, chave: row.chaveAcesso })
       }
     } else if (
       row &&
       documento.tipo === 'nota' &&
       documento.resumo &&
-      (row.resumo || !row.payloadXml?.trim())
+      (row.resumo || !xmlNfeCompleto(row.payloadXml))
     ) {
       // Resumo reapareceu / ainda sem XML — garante Ciência nas próximas rodadas
-      if (!antes?.payloadXml?.trim()) {
+      if (!xmlNfeCompleto(antes?.payloadXml)) {
         novosResumos.push({ id: row.id, chave: row.chaveAcesso })
       }
     }
@@ -176,6 +183,12 @@ export async function listarNfeRecebidas(filtro?: {
 
   if (!filtro?.todasContas && contaId) {
     await vincularProdutorEmNfeRecebidasSemVinculo(contaId)
+    try {
+      const { sanearNfeRecebidasComXml } = await import('@/lib/nfe/baixar-xml-recebida')
+      await sanearNfeRecebidasComXml(contaId)
+    } catch {
+      /* listagem não depende do saneamento */
+    }
   }
 
   const where: Record<string, unknown> = {}

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { PageTitle, Panel } from '@/components/cadastro-ui'
 import { CAD_PRODUTORES_KEY, loadCadastro, produtoresIniciais, type ProdutorCadastro } from '@/components/nota-fiscal/types'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDe, carregarAmbiente, nomeAmbiente } from '@/lib/ambiente'
 import { carregarConfiguracoes } from '@/lib/configuracoes-client'
 import type { RetornoSefaz } from '@/lib/nfe/tipos'
@@ -141,10 +142,29 @@ export function NumeracaoScreen() {
           ambiente,
         }),
       })
-      const retorno = (await resposta.json()) as RetornoSefaz
+      let retorno: RetornoSefaz
+      try {
+        retorno = (await resposta.json()) as RetornoSefaz
+      } catch {
+        setAvisoErro(true)
+        setAviso(await mensagemErroResposta(resposta, 'A inutilização não devolveu uma resposta da SEFAZ.'))
+        return
+      }
+      if (!resposta.ok) {
+        setAvisoErro(true)
+        const motivo =
+          mensagemDePayload(retorno) ||
+          (await mensagemErroResposta(resposta, 'Não foi possível inutilizar a faixa.'))
+        setAviso(motivo)
+        return
+      }
       if (!retorno.autorizado && retorno.cStat !== '563') {
         setAvisoErro(true)
-        setAviso(`${retorno.cStat ? `${retorno.cStat} ` : ''}${retorno.xMotivo}`)
+        const motivo =
+          (retorno.xMotivo && String(retorno.xMotivo).trim()) ||
+          mensagemDePayload(retorno) ||
+          'A SEFAZ não autorizou a inutilização.'
+        setAviso(`${retorno.cStat ? `${retorno.cStat} ` : ''}${motivo}`)
         return
       }
       await gravarInutilizacao({
@@ -164,9 +184,9 @@ export function NumeracaoScreen() {
       setAvisoErro(false)
       const protocolo = retorno.protocolo ? ` Protocolo ${retorno.protocolo}.` : ''
       setAviso(`Faixa ${inicio}–${fim} inutilizada na SEFAZ de ${nomeAmbiente(ambiente)}.${protocolo}`)
-    } catch {
+    } catch (erro) {
       setAvisoErro(true)
-      setAviso('Não foi possível falar com o serviço de inutilização.')
+      setAviso(mensagemErroCatch(erro, 'Não foi possível falar com o serviço de inutilização.'))
     } finally {
       setEnviando(false)
     }
@@ -177,9 +197,9 @@ export function NumeracaoScreen() {
       <PageTitle>Numeração das notas</PageTitle>
       <Panel>
         <p className="max-w-2xl text-sm text-[#5b625f]">
-          Série e último número ficam em `ConfiguracaoEmissor` (SQLite). O próximo número é sempre{' '}
-          <code className="text-xs">max(último configurado, maior no banco) + 1</code>. CPF usa série 920–969;
-          CNPJ 1–889. Após rejeição por duplicidade (204/539), avance o último número e retransmita.
+          Série e último número ficam na configuração desta conta (isolada das outras). O próximo número é{' '}
+          <code className="text-xs">max(último configurado, maior NF-e emitida nesta conta) + 1</code>. CPF usa
+          série 920–969; CNPJ 1–889. Após rejeição por duplicidade (204/539), avance o último número e retransmita.
         </p>
         {produtores.length === 0 ? (
           <p className="mt-5 text-sm text-[#5b625f]">Cadastre um produtor para definir a numeração.</p>

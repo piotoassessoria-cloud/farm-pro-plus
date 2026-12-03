@@ -27,8 +27,8 @@ export async function entrarNaContaEIr(contaId: string, destino: string): Promis
   resetarDadosLocais()
   await hidratarArmazenamento()
   await hidratarDadosLocais()
-  window.dispatchEvent(new Event('agronota:notas-atualizadas'))
-  window.dispatchEvent(new Event('agronota:conta-ativa'))
+  window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
+  window.dispatchEvent(new Event('farmpro:conta-ativa'))
 
   const alvo = destino.startsWith('/') ? destino : `/${destino}`
   window.location.assign(alvo)

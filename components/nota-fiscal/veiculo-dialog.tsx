@@ -82,7 +82,7 @@ export function VeiculoDialog({
   produtores: ProdutorCadastro[]
   clientes: ClienteCadastro[]
   onClose: () => void
-  onSalvar: (item: VeiculoCadastro) => void
+  onSalvar: (item: VeiculoCadastro) => void | Promise<void>
 }) {
   const [proprietarios, setProprietarios] = useState<ProprietarioSalvo[]>(() => loadCadastro(CAD_PROPRIETARIOS_KEY, []))
   const [placa, setPlaca] = useState(inicial?.placa || '')
@@ -93,6 +93,7 @@ export function VeiculoDialog({
   const [peso, setPeso] = useState(inicial?.taraKg ? String(inicial.taraKg).replace('.', ',') : '')
   const [capacidade, setCapacidade] = useState(inicial?.capKg ? String(inicial.capKg).replace('.', ',') : '')
   const [erro, setErro] = useState('')
+  const [salvando, setSalvando] = useState(false)
   const [lista, setLista] = useState<string | null>(null)
   const [etapaDono, setEtapaDono] = useState<'documento' | 'ficha' | null>(null)
   const [documentoNovo, setDocumentoNovo] = useState('')
@@ -132,7 +133,8 @@ export function VeiculoDialog({
     }
   }, [lista, etapaDono, onClose])
 
-  function salvar() {
+  async function salvar() {
+    if (salvando) return
     const placaLimpa = placa.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
     const taraKg = lerNumero(peso)
     const capKg = lerNumero(capacidade)
@@ -164,22 +166,31 @@ export function VeiculoDialog({
       setErro('Informe o tipo de carroceria.')
       return
     }
-    onSalvar({
-      id: inicial?.id || crypto.randomUUID(),
-      tipo,
-      placa: placaLimpa,
-      uf,
-      taraKg,
-      capKg: tipo === 'reboque' ? capKg : undefined,
-      tpRod: tipo === 'tracao' ? tpRod : '',
-      tpCar,
-      proprietarioNome: dono.nome,
-      proprietarioDocumento: dono.documento,
-      proprietarioRntrc: dono.rntrc,
-      proprietarioTpProp: dono.tpProp,
-      proprietarioUf: dono.uf,
-      proprietarioIe: dono.ie,
-    })
+    setErro('')
+    setSalvando(true)
+    try {
+      await onSalvar({
+        // Sem id em cadastro novo — a API gera o UUID.
+        id: inicial?.id || '',
+        tipo,
+        placa: placaLimpa,
+        uf,
+        taraKg,
+        capKg: tipo === 'reboque' ? capKg : undefined,
+        tpRod: tipo === 'tracao' ? tpRod : '00',
+        tpCar,
+        proprietarioNome: dono.nome,
+        proprietarioDocumento: dono.documento,
+        proprietarioRntrc: dono.rntrc,
+        proprietarioTpProp: dono.tpProp || '2',
+        proprietarioUf: dono.uf || uf,
+        proprietarioIe: dono.ie,
+      })
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : 'Falha ao salvar veículo.')
+    } finally {
+      setSalvando(false)
+    }
   }
 
   function guardarDono(item: ProprietarioSalvo) {
@@ -193,11 +204,23 @@ export function VeiculoDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+      onMouseDown={() => {
+        if (!salvando) onClose()
+      }}
+    >
       <div className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white p-6 shadow-2xl" role="dialog" aria-label={titulo} onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-xl font-semibold">{titulo}</h3>
-          <button type="button" aria-label="Fechar cadastro" onClick={onClose} className="rounded-sm opacity-70 hover:opacity-100">
+          <button
+            type="button"
+            aria-label="Fechar cadastro"
+            onClick={() => {
+              if (!salvando) onClose()
+            }}
+            className="rounded-sm opacity-70 hover:opacity-100"
+          >
             <X className="size-4" />
           </button>
         </div>
@@ -268,8 +291,10 @@ export function VeiculoDialog({
         </div>
         {erro && <p className="mt-3 text-sm font-medium text-[#8a1f15]">{erro}</p>}
         <div className="mt-6 flex justify-end gap-3">
-          <Button type="button" variant="secondary" onClick={onClose}>Cancelar</Button>
-          <Button type="button" onClick={salvar}>Salvar</Button>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={salvando}>Cancelar</Button>
+          <Button type="button" onClick={() => void salvar()} disabled={salvando}>
+            {salvando ? 'Salvando…' : 'Salvar'}
+          </Button>
         </div>
       </div>
       {etapaDono === 'documento' && (
@@ -304,7 +329,7 @@ function DocumentoDono({ onClose, onConfirm }: { onClose: () => void; onConfirm:
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
       <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl" role="dialog" aria-label="Adicionar proprietário do veículo" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-lg font-semibold">Adicionar proprietário do veículo</h3>
@@ -401,7 +426,7 @@ function FichaDono({
   }
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
       <div className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white p-6 shadow-2xl" role="dialog" aria-label="Adicionar proprietário do veículo" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-xl font-semibold">Adicionar proprietário do veículo</h3>
@@ -564,8 +589,8 @@ function CampoPeso({
 function opcoesDono(proprietarios: ProprietarioSalvo[], produtores: ProdutorCadastro[], clientes: ClienteCadastro[]) {
   const lista = [
     ...proprietarios.map((item) => ({ id: item.id, nome: item.nome, documento: item.documento, rntrc: item.rntrc, tpProp: item.tpProp, uf: item.cidade.split('|')[1] || '', ie: item.inscricaoEstadual })),
-    ...produtores.map((item) => ({ id: `produtor:${item.id}`, nome: item.nome, documento: item.documento.replace(/\D/g, ''), rntrc: '', tpProp: '', uf: item.uf || '', ie: item.inscricaoEstadual.replace(/\D/g, '') })),
-    ...clientes.map((item) => ({ id: `cliente:${item.id}`, nome: item.nome, documento: item.documento.replace(/\D/g, ''), rntrc: '', tpProp: '', uf: ufDe(item.municipioUf), ie: item.inscricaoEstadual.replace(/\D/g, '') })),
+    ...produtores.map((item) => ({ id: `produtor:${item.id}`, nome: item.nome, documento: item.documento.replace(/\D/g, ''), rntrc: '', tpProp: '2', uf: item.uf || '', ie: item.inscricaoEstadual.replace(/\D/g, '') })),
+    ...clientes.map((item) => ({ id: `cliente:${item.id}`, nome: item.nome, documento: item.documento.replace(/\D/g, ''), rntrc: '', tpProp: '2', uf: ufDe(item.municipioUf), ie: item.inscricaoEstadual.replace(/\D/g, '') })),
   ]
   const vistos = new Set<string>()
   return lista.filter((item) => {

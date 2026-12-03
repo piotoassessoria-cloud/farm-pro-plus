@@ -1,5 +1,5 @@
 /**
- * Sobe o tunnel público para o AgroNota.
+ * Sobe o tunnel público para o Farm Pro +.
  *
  * Prioridade:
  * 1. Cloudflare nomeado → `.tunnel/config.yml` (domínio próprio)

@@ -64,6 +64,7 @@ export async function semearNaturezasPadrao(contaId = 'default') {
 
 export async function upsertNatureza(dado: {
   id?: string
+  contaId: string
   descricao: string
   cfopPadrao: string
   ativo?: boolean
@@ -71,6 +72,8 @@ export async function upsertNatureza(dado: {
   destinoUf?: string
   quandoProduto?: string
 }) {
+  const contaId = String(dado.contaId || '').trim()
+  if (!contaId) throw new Error('contaId obrigatório.')
   const id = dado.id || crypto.randomUUID()
   const data = {
     descricao: dado.descricao.trim(),
@@ -79,19 +82,41 @@ export async function upsertNatureza(dado: {
     origemUf: dado.origemUf || '',
     destinoUf: dado.destinoUf || '',
     quandoProduto: dado.quandoProduto || '',
+    contaId,
   }
   if (!data.cfopPadrao || data.cfopPadrao.length !== 4) {
     throw new Error('Informe um CFOP com 4 dígitos.')
   }
   if (!data.descricao) throw new Error('Informe a descrição da natureza.')
+
+  if (dado.id) {
+    const existente = await prisma.naturezaOperacao.findFirst({
+      where: { id, contaId },
+      select: { id: true },
+    })
+    if (!existente) throw new Error('Natureza não encontrada nesta conta.')
+  }
+
   return prisma.naturezaOperacao.upsert({
     where: { id },
     create: { id, ...data },
-    update: data,
+    update: {
+      descricao: data.descricao,
+      cfopPadrao: data.cfopPadrao,
+      ativo: data.ativo,
+      origemUf: data.origemUf,
+      destinoUf: data.destinoUf,
+      quandoProduto: data.quandoProduto,
+    },
   })
 }
 
-export async function excluirNatureza(id: string) {
+export async function excluirNatureza(id: string, contaId: string) {
+  const existente = await prisma.naturezaOperacao.findFirst({
+    where: { id, contaId },
+    select: { id: true },
+  })
+  if (!existente) throw new Error('Natureza não encontrada nesta conta.')
   return prisma.naturezaOperacao.delete({ where: { id } })
 }
 

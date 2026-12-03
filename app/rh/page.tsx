@@ -14,17 +14,23 @@ import {
   AmountInput,
   Field,
   GhostButton,
-  KpiCard,
-  KpiGrid,
   Modal,
   NextButton,
-  PageHeader,
   PageShell,
   Panel,
   PrimaryButton,
   RowIconActions,
   Toast,
 } from '@/components/cadastro-ui'
+import {
+  InputDataBR,
+  InputDocumentoBR,
+  KpiCard,
+  KpiGrid,
+  ModuleTabs,
+  PageHeader,
+  StatusBadge,
+} from '@/components/padrao'
 import { FormField } from '@/components/ui/form-field'
 import {
   BASES_COMISSAO,
@@ -42,6 +48,7 @@ import {
 } from '@/lib/rh'
 import type { ItemFolhaDto } from '@/lib/rh'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 type Aba = 'extrato' | 'lancamentos' | 'equipe'
 
@@ -154,7 +161,7 @@ export default function RhPage() {
         fetch('/api/cadastros/centros-custo?ativos=1', { cache: 'no-store' }),
         fetch('/api/plantio/safras', { cache: 'no-store' }),
       ])
-      if (!res.ok) throw new Error('Não foi possível carregar o RH.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível carregar o RH.'))
       const dado = (await res.json()) as {
         funcionarios?: FuncionarioDto[]
         apontamentos?: ApontamentoDto[]
@@ -190,7 +197,7 @@ export default function RhPage() {
       if (filtroAte) qs.set('ate', filtroAte)
       if (filtroStatus) qs.set('status', filtroStatus)
       const res = await fetch(`/api/rh/folha-motorista?${qs.toString()}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('Não foi possível carregar o extrato.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível carregar o extrato.'))
       const dado = (await res.json()) as {
         itens?: ItemFolhaDto[]
         resumo?: typeof resumoFolha
@@ -303,7 +310,11 @@ export default function RhPage() {
         }),
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao salvar funcionário.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao salvar funcionário.')),
+        )
+      }
       setModalFunc(false)
       avisar(editFunc ? 'Colaborador atualizado.' : 'Colaborador cadastrado.')
       await carregarBase()
@@ -322,7 +333,9 @@ export default function RhPage() {
         method: 'DELETE',
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao excluir.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('Colaborador excluído.')
       await carregarBase()
       await carregarExtrato()
@@ -354,7 +367,9 @@ export default function RhPage() {
         }),
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao lançar.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao lançar.')))
+      }
       setModalLanc(false)
       avisar('Lançamento gravado na pré-folha.')
       await carregarExtrato()
@@ -398,7 +413,9 @@ export default function RhPage() {
         }),
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string; mensagem?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao fechar folha.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao fechar folha.')))
+      }
       avisar(json.mensagem || 'Folha quitada.')
       await carregarExtrato()
     } catch (error) {
@@ -438,22 +455,12 @@ export default function RhPage() {
         description="Extrato consolidado de motoristas e colaboradores — comissões de frete, diárias, vales e fechamento."
       />
 
-      <div className="mb-4 flex flex-wrap gap-2 border-b border-border pb-2">
-        {abas.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            onClick={() => setAba(a.id)}
-            className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
-              aba === a.id
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-muted/60 text-muted-foreground hover:bg-muted'
-            }`}
-          >
-            {a.label}
-          </button>
-        ))}
-      </div>
+      <ModuleTabs
+        className="mb-4"
+        items={abas}
+        value={aba}
+        onChange={(id) => setAba(id as Aba)}
+      />
 
       {aba === 'extrato' || aba === 'lancamentos' ? (
         <Panel className="mb-4">
@@ -511,20 +518,18 @@ export default function RhPage() {
             </label>
             <label className="block">
               <span className="text-xs font-semibold text-muted-foreground">De (dd/mm/aaaa)</span>
-              <input
-                type="date"
+              <InputDataBR
                 value={filtroDe}
-                onChange={(e) => setFiltroDe(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                onChange={setFiltroDe}
+                className="mt-1 h-10"
               />
             </label>
             <label className="block">
               <span className="text-xs font-semibold text-muted-foreground">Até</span>
-              <input
-                type="date"
+              <InputDataBR
                 value={filtroAte}
-                onChange={(e) => setFiltroAte(e.target.value)}
-                className="mt-1 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                onChange={setFiltroAte}
+                className="mt-1 h-10"
               />
             </label>
             <label className="block">
@@ -545,7 +550,7 @@ export default function RhPage() {
 
       {aba === 'extrato' ? (
         <>
-          <KpiGrid cols={5}>
+          <KpiGrid className="lg:grid-cols-5">
             {cardsExtrato.map((c) => (
               <KpiCard key={c.label} label={c.label} value={c.valor} icon={c.icon} tone={c.tone} />
             ))}
@@ -837,11 +842,13 @@ export default function RhPage() {
               required
               error={erroFunc && !formFunc.nome.trim()}
             />
-            <Field
-              label="CPF"
-              value={formFunc.cpf}
-              onChange={(cpf) => setFormFunc((a) => ({ ...a, cpf }))}
-            />
+            <FormField label="CPF">
+              <InputDocumentoBR
+                mode="cpf"
+                value={formFunc.cpf}
+                onChange={(cpf) => setFormFunc((a) => ({ ...a, cpf }))}
+              />
+            </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
                 <span className="text-sm font-semibold">Cargo</span>
@@ -1030,11 +1037,10 @@ export default function RhPage() {
             />
             <label className="block">
               <span className="text-sm font-semibold">Data</span>
-              <input
-                type="date"
+              <InputDataBR
                 value={formLanc.data}
-                onChange={(e) => setFormLanc((a) => ({ ...a, data: e.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                onChange={(data) => setFormLanc((a) => ({ ...a, data }))}
+                className="mt-1.5"
               />
             </label>
             <FormField label="Valor" error={erroLanc && !(numeroBr(formLanc.valor) > 0)}>

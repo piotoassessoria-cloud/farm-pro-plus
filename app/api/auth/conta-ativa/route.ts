@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { definirContaAtivaNaSessao } from '@/lib/auth'
+import { jsonErro } from '@/lib/api-resposta'
 
 /**
  * Alterna a conta/fazenda ativa na sessão do ADMIN.
@@ -10,7 +11,7 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as { contaId?: string | null }
   } catch {
-    return NextResponse.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   const resultado = await definirContaAtivaNaSessao(

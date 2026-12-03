@@ -65,22 +65,25 @@ export function veiculoMdfeParaApi(item: VeiculoCadastro) {
     uf: item.uf,
     taraKg: item.taraKg,
     capKg: item.capKg,
-    tpRod: item.tpRod,
-    tpCar: item.tpCar,
+    tpRod: item.tpRod || (item.tipo === 'reboque' ? '00' : '03'),
+    tpCar: item.tpCar || '00',
     proprietarioNome: item.proprietarioNome,
     proprietarioDocumento: item.proprietarioDocumento,
     proprietarioRntrc: item.proprietarioRntrc,
-    proprietarioTpProp: item.proprietarioTpProp,
-    proprietarioUf: item.proprietarioUf,
+    proprietarioTpProp: item.proprietarioTpProp || '2',
+    proprietarioUf: item.proprietarioUf || item.uf,
     proprietarioIe: item.proprietarioIe,
   }
+  const id = (item.id || '').trim()
   return {
-    id: item.id,
+    // Só envia id em edição — id gerado no cliente quebrava o upsert (tratava como update).
+    ...(id ? { id } : {}),
     placa: item.placa,
     modelo: item.tipo === 'reboque' ? 'Reboque MDF-e' : 'Tração MDF-e',
     marca: 'Frota',
     tipo: item.tipo === 'reboque' ? 'CARRETA' : 'CAMINHAO',
     capacidadeCarga: item.capKg ?? 0,
+    antt: item.proprietarioRntrc || '',
     ativo: true,
     mdfeJson: JSON.stringify(extras),
   }

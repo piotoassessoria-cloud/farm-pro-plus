@@ -7,6 +7,7 @@ import { ArrowLeft, Loader2 } from 'lucide-react'
 import { GhostButton, PageShell, PageTitle, Panel, PrimaryButton, Toast } from '@/components/cadastro-ui'
 import { CategoriaRapidoModal, EstoqueRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
 import { SelectComMais } from '@/components/select-com-mais'
+import { InputDataBR } from '@/components/padrao'
 import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
 import { formatBRL } from '@/lib/invoices'
 import { formatNumeroBr, numeroBr } from '@/lib/plantio'
@@ -18,6 +19,7 @@ import {
   type StatusPagamentoCusto,
   type VeiculoDto,
 } from '@/lib/transportes'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type Destino = 'FAZENDA' | 'TRANSPORTE' | ''
 type ItemEstoqueOpt = { id: string; nome: string; categoria: string }
@@ -59,25 +61,29 @@ export default function CompraAvulsoPage() {
   const avisar = useCallback((text: string) => setToast({ text, tick: Date.now() }), [])
 
   useEffect(() => {
-    void (async () => {
+  void (async () => {
+    try {
       const [resE, resV] = await Promise.all([
         fetch('/api/estoque', { cache: 'no-store' }),
         fetch('/api/transportes/veiculos', { cache: 'no-store' }),
       ])
-      if (resE.ok) {
-        const e = (await resE.json()) as { itens?: ItemEstoqueOpt[] }
-        setEstoque(e.itens || [])
+      if (!resE.ok) throw new Error(await mensagemErroResposta(resE, 'Não foi possível carregar o estoque.'))
+      const e = (await resE.json()) as { ok?: boolean; itens?: ItemEstoqueOpt[] }
+      if (e.ok === false) throw new Error(mensagemDePayload(e) || 'Não foi possível carregar o estoque.')
+      setEstoque(e.itens || [])
+      if (!resV.ok) throw new Error(await mensagemErroResposta(resV, 'Não foi possível carregar veículos.'))
+      const v = (await resV.json()) as { ok?: boolean; veiculos?: VeiculoDto[] }
+      if (v.ok === false) throw new Error(mensagemDePayload(v) || 'Não foi possível carregar veículos.')
+      setVeiculos(v.veiculos || [])
+      if (v.veiculos?.[0]) {
+        setPlaca(v.veiculos[0].placa)
+        setHodometro(String(v.veiculos[0].hodometroAtual || ''))
       }
-      if (resV.ok) {
-        const v = (await resV.json()) as { veiculos?: VeiculoDto[] }
-        setVeiculos(v.veiculos || [])
-        if (v.veiculos?.[0]) {
-          setPlaca(v.veiculos[0].placa)
-          setHodometro(String(v.veiculos[0].hodometroAtual || ''))
-        }
-      }
-    })()
-  }, [])
+    } catch (error) {
+      avisar(mensagemErroCatch(error, 'Falha ao carregar listas.'))
+    }
+  })()
+  }, [avisar])
 
   async function salvar() {
     if (!destino) {
@@ -94,6 +100,7 @@ export default function CompraAvulsoPage() {
       avisar('Informe descrição e valor.')
       return
     }
+    if (salvando) return
     setSalvando(true)
     try {
       if (destino === 'FAZENDA') {
@@ -114,7 +121,8 @@ export default function CompraAvulsoPage() {
           }),
         })
         const json = (await res.json()) as { ok?: boolean; erro?: string }
-        if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao lançar.')
+        if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Falha ao lançar.'))
+        if (json.ok === false) throw new Error(mensagemDePayload(json) || 'Falha ao lançar.')
         avisar(
           `Lançamento avulso da fazenda · Financeiro ${statusPagamento === 'PAGO' ? 'Pago' : 'A pagar'}.`,
         )
@@ -146,13 +154,14 @@ export default function CompraAvulsoPage() {
         }),
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao lançar.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Falha ao lançar.'))
+      if (json.ok === false) throw new Error(mensagemDePayload(json) || 'Falha ao lançar.')
       avisar(
         `Lançamento avulso da frota · Financeiro ${statusPagamento === 'PAGO' ? 'Pago' : 'A pagar'}.`,
       )
       router.push('/transportes/custos')
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao lançar.')
+      avisar(mensagemErroCatch(error, 'Falha ao lançar.'))
     } finally {
       setSalvando(false)
     }
@@ -221,12 +230,7 @@ export default function CompraAvulsoPage() {
             <h2 className="text-base font-bold sm:col-span-2">2. Dados do lançamento</h2>
             <label className="block text-sm">
               <span className="font-semibold">Data</span>
-              <input
-                type="date"
-                className="mt-1.5 h-11 w-full rounded-lg border border-input px-3 text-sm"
-                value={data}
-                onChange={(e) => setData(e.target.value)}
-              />
+              <InputDataBR value={data} onChange={setData} className="mt-1.5" />
             </label>
             <label className="block text-sm sm:col-span-2">
               <span className="font-semibold">Descrição / serviço</span>

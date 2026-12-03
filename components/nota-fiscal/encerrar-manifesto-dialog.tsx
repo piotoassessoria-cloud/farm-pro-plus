@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ambienteDe, nomeAmbiente } from '@/lib/ambiente'
+import { InputDataBR } from '@/components/padrao'
 import { BuscaMunicipio } from './busca-municipio'
 import { aplicarEventoManifesto, eventoManifestoConcluido, gravarManifestoNasNotas, mensagemEventoManifesto, transmitirEventoManifesto } from './evento-manifesto'
 import type { NotaFiscalEmitida } from './types'
@@ -50,6 +51,7 @@ function Formulario({
   const [erro, setErro] = useState('')
 
   async function encerrar() {
+    if (enviando) return
     const barra = cidade.lastIndexOf('|')
     const municipio = barra >= 0 ? cidade.slice(0, barra) : ''
     const uf = barra >= 0 ? cidade.slice(barra + 1) : ''
@@ -59,6 +61,10 @@ function Formulario({
     }
     if (!data) {
       setErro('Informe a data do encerramento.')
+      return
+    }
+    if (data > hojeBelem()) {
+      setErro('A data do encerramento não pode ser futura.')
       return
     }
     setErro('')
@@ -80,7 +86,7 @@ function Formulario({
       </div>
       <label className="mt-4 block text-sm font-semibold">
         Data do encerramento<span className="text-destructive"> *</span>
-        <input type="date" value={data} max={hojeBelem()} onChange={(event) => setData(event.target.value)} disabled={enviando} className="mt-1.5 h-11 w-full rounded-lg border border-[#e4e6e4] bg-white px-3 text-sm font-normal outline-none focus:border-[#1fa34a]" />
+        <InputDataBR value={data} onChange={setData} disabled={enviando} className="mt-1.5" />
       </label>
       {erro && <p className="mt-3 text-sm text-[#8a1f15]">{erro}</p>}
       <div className="mt-5 flex justify-end gap-2">

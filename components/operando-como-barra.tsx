@@ -19,30 +19,29 @@ export function OperandoComoBarra() {
     function onConta() {
       void carregar()
     }
-    window.addEventListener('agronota:conta-ativa', onConta)
-    window.addEventListener('agronota:notas-atualizadas', onConta)
+    window.addEventListener('farmpro:conta-ativa', onConta)
+    window.addEventListener('farmpro:notas-atualizadas', onConta)
     return () => {
-      window.removeEventListener('agronota:conta-ativa', onConta)
-      window.removeEventListener('agronota:notas-atualizadas', onConta)
+      window.removeEventListener('farmpro:conta-ativa', onConta)
+      window.removeEventListener('farmpro:notas-atualizadas', onConta)
     }
   }, [carregar])
 
   if (!ctx) return null
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c8e6d3] bg-[#e8f7ee] px-3 py-2 text-sm sm:px-5">
-      <div className="flex min-w-0 items-center gap-2 font-semibold text-[#1a5c32]">
-        <Warehouse className="size-4 shrink-0" aria-hidden />
-        <span className="truncate">
+    <div className="flex w-full min-w-0 items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm sm:px-5">
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden font-semibold text-amber-950">
+        <Warehouse className="size-4 shrink-0 text-amber-800" aria-hidden />
+        <p className="min-w-0 truncate" title={`Operando: ${ctx.nomeFazenda}`}>
           Operando: <span className="font-bold">{ctx.nomeFazenda}</span>
-        </span>
+        </p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
-          className="rounded-full border border-[#1fa34a]/40 bg-white px-3 py-1 text-xs font-bold text-[#1a8f40] hover:bg-[#f4fbf7]"
+          className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-bold text-amber-900 hover:bg-amber-100"
           onClick={() => {
-            // Abre o seletor do cabeçalho clicando no botão da fazenda ativa.
             const btn = document.querySelector<HTMLButtonElement>(
               'header button[title="Conta / fazenda ativa"]',
             )
@@ -53,9 +52,9 @@ export function OperandoComoBarra() {
         </button>
         <Link
           href="/admin/portfolio"
-          className="inline-flex items-center gap-1 rounded-full bg-[#1fa34a] px-3 py-1 text-xs font-bold text-white hover:bg-[#188a3e]"
+          className="inline-flex items-center gap-1 rounded-lg bg-[#0F2537] px-3 py-1 text-xs font-bold text-white hover:bg-[#16334B]"
         >
-          <LayoutGrid className="size-3.5" aria-hidden />
+          <LayoutGrid className="size-3.5 shrink-0" aria-hidden />
           Portfólio
         </Link>
       </div>

@@ -1,11 +1,12 @@
 import { enviarDanfeAutorizadoPorEmail, type PedidoEmailSefaz } from '@/lib/nfe/email-automatico'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
   let corpo: PedidoEmailSefaz
   try {
     corpo = (await request.json()) as PedidoEmailSefaz
   } catch {
-    return Response.json({ ok: false, erro: 'Pedido inválido.' }, { status: 400 })
+    return jsonErro(400, 'Pedido inválido.')
   }
 
   try {
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, ...resultado })
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : 'Não foi possível enviar o e-mail.'
-    return Response.json({ ok: false, erro: mensagemSegura(mensagem) }, { status: 400 })
+    return jsonErro(400, mensagemSegura(mensagem))
   }
 }
 

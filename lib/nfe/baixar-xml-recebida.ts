@@ -5,12 +5,15 @@ import { consultarDistribuicao } from '@/lib/nfe/distribuicao'
 import { registrarManifestacao } from '@/lib/nfe/manifestacao'
 import { upsertNfeRecebidaDeDocumento } from '@/lib/nfe-recebida'
 import type { RetornoSefaz } from '@/lib/nfe/tipos'
+import { xmlNfeCompleto } from '@/lib/nfe/xml-nfe-leitura'
 
 export type ResultadoBaixarXmlRecebida = {
   manifesto: RetornoSefaz
   xmlBaixado: boolean
   nfeRecebidaId?: string
 }
+
+export { xmlNfeCompleto }
 
 async function marcarStatusSeguro(
   id: string,
@@ -19,9 +22,17 @@ async function marcarStatusSeguro(
 ) {
   const row = await prisma.nfeRecebida.findUnique({
     where: { id },
-    select: { statusProcessamento: true },
+    select: { statusProcessamento: true, payloadXml: true },
   })
   if (!row || statusProcessamentoFinal(row.statusProcessamento)) return
+  // Nunca rebaixa nota que já tem XML completo para "aguardando".
+  if (
+    status === STATUS_PROC.AGUARDANDO_XML &&
+    xmlNfeCompleto(row.payloadXml) &&
+    extra?.resumo !== false
+  ) {
+    return
+  }
   await prisma.nfeRecebida.update({
     where: { id },
     data: {
@@ -29,6 +40,41 @@ async function marcarStatusSeguro(
       ...(extra?.resumo != null ? { resumo: extra.resumo } : {}),
     },
   })
+}
+
+/** Corrige NF-e que já têm procNFe mas ficaram com resumo/AGUARDANDO_XML. */
+export async function sanearNfeRecebidasComXml(contaId: string): Promise<number> {
+  const suspeitas = await prisma.nfeRecebida.findMany({
+    where: {
+      contaId,
+      cancelada: false,
+      OR: [{ resumo: true }, { statusProcessamento: STATUS_PROC.AGUARDANDO_XML }],
+      NOT: {
+        statusProcessamento: {
+          in: [
+            STATUS_PROC.PROCESSADA_FAZENDA,
+            STATUS_PROC.PROCESSADA_TRANSPORTE,
+            STATUS_PROC.IGNORADA_PESSOAL,
+          ],
+        },
+      },
+    },
+    select: { id: true, payloadXml: true, statusProcessamento: true },
+    take: 200,
+  })
+  let corrigidas = 0
+  for (const nota of suspeitas) {
+    if (!xmlNfeCompleto(nota.payloadXml)) continue
+    await prisma.nfeRecebida.update({
+      where: { id: nota.id },
+      data: {
+        resumo: false,
+        statusProcessamento: STATUS_PROC.XML_COMPLETO,
+      },
+    })
+    corrigidas += 1
+  }
+  return corrigidas
 }
 
 /**
@@ -47,7 +93,13 @@ export async function registrarCienciaOperacao(opcoes: {
   const chave = String(opcoes.chave || '').replace(/\D/g, '')
   const ambiente = opcoes.ambiente === 'homologacao' ? 'homologacao' : 'producao'
   if (opcoes.nfeRecebidaId) {
-    await marcarStatusSeguro(opcoes.nfeRecebidaId, STATUS_PROC.AGUARDANDO_XML, { resumo: true })
+    const atual = await prisma.nfeRecebida.findUnique({
+      where: { id: opcoes.nfeRecebidaId },
+      select: { payloadXml: true },
+    })
+    if (!xmlNfeCompleto(atual?.payloadXml)) {
+      await marcarStatusSeguro(opcoes.nfeRecebidaId, STATUS_PROC.AGUARDANDO_XML, { resumo: true })
+    }
   }
   const manifesto = await registrarManifestacao({
     certificadoPfx: opcoes.certificadoPfx,
@@ -94,16 +146,43 @@ export async function cienciaEBaixarXmlRecebida(opcoes: {
   const uf = (opcoes.uf || 'PA').trim().toUpperCase() || 'PA'
   const contaId = opcoes.contaId
 
-  if (opcoes.nfeRecebidaId) {
-    await marcarStatusSeguro(opcoes.nfeRecebidaId, STATUS_PROC.AGUARDANDO_XML, { resumo: true })
-  } else {
-    const existente = await prisma.nfeRecebida.findUnique({
-      where: { contaId_chaveAcesso: { contaId, chaveAcesso: chave } },
-      select: { id: true },
-    })
-    if (existente) {
-      await marcarStatusSeguro(existente.id, STATUS_PROC.AGUARDANDO_XML, { resumo: true })
+  const existente = await prisma.nfeRecebida.findFirst({
+    where: {
+      contaId,
+      OR: [
+        ...(opcoes.nfeRecebidaId ? [{ id: opcoes.nfeRecebidaId }] : []),
+        { chaveAcesso: chave },
+      ],
+    },
+    select: { id: true, payloadXml: true, statusProcessamento: true },
+  })
+
+  // Já tem procNFe (ex.: import manual / DistDFe anterior) — só saneia status.
+  if (existente && xmlNfeCompleto(existente.payloadXml)) {
+    if (
+      !statusProcessamentoFinal(existente.statusProcessamento) &&
+      existente.statusProcessamento !== STATUS_PROC.XML_COMPLETO
+    ) {
+      await marcarStatusSeguro(existente.id, STATUS_PROC.XML_COMPLETO, { resumo: false })
+    } else if (existente.statusProcessamento === STATUS_PROC.XML_COMPLETO) {
+      await prisma.nfeRecebida.update({
+        where: { id: existente.id },
+        data: { resumo: false },
+      })
     }
+    return {
+      manifesto: {
+        autorizado: true,
+        cStat: '100',
+        xMotivo: 'XML completo já estava na conta.',
+      },
+      xmlBaixado: true,
+      nfeRecebidaId: existente.id,
+    }
+  }
+
+  if (existente) {
+    await marcarStatusSeguro(existente.id, STATUS_PROC.AGUARDANDO_XML, { resumo: true })
   }
 
   let manifesto: RetornoSefaz = {
@@ -173,7 +252,7 @@ export async function cienciaEBaixarXmlRecebida(opcoes: {
         contaId,
         documento,
       })
-      if (row?.payloadXml?.trim()) {
+      if (row && xmlNfeCompleto(row.payloadXml)) {
         xmlBaixado = true
         nfeRecebidaId = row.id
         await marcarStatusSeguro(row.id, STATUS_PROC.XML_COMPLETO, { resumo: false })
@@ -200,8 +279,10 @@ export async function completarXmlNotasResumoDaConta(opcoes: {
   uf?: string | null
   ambiente?: Ambiente
   limite?: number
-}): Promise<{ tentadas: number; baixadas: number }> {
-  const limite = Math.max(1, Math.min(opcoes.limite ?? 8, 15))
+}): Promise<{ tentadas: number; baixadas: number; saneadas: number }> {
+  const limite = Math.max(1, Math.min(opcoes.limite ?? 12, 20))
+  const saneadas = await sanearNfeRecebidasComXml(opcoes.contaId)
+
   const pendentes = await prisma.nfeRecebida.findMany({
     where: {
       contaId: opcoes.contaId,
@@ -223,11 +304,12 @@ export async function completarXmlNotasResumoDaConta(opcoes: {
       ...(opcoes.produtorId ? { produtorId: opcoes.produtorId } : {}),
     },
     orderBy: { dataEmissao: 'desc' },
-    take: limite,
+    take: limite * 2,
     select: { id: true, chaveAcesso: true, payloadXml: true },
   })
 
-  const semXml = pendentes.filter((n) => !n.payloadXml?.trim())
+  // Só DistDFe/consChNFe para quem ainda não tem procNFe de verdade.
+  const semXml = pendentes.filter((n) => !xmlNfeCompleto(n.payloadXml)).slice(0, limite)
   let baixadas = 0
   for (const nota of semXml) {
     const r = await cienciaEBaixarXmlRecebida({
@@ -244,5 +326,5 @@ export async function completarXmlNotasResumoDaConta(opcoes: {
     })
     if (r.xmlBaixado) baixadas += 1
   }
-  return { tentadas: semXml.length, baixadas }
+  return { tentadas: semXml.length, baixadas, saneadas }
 }

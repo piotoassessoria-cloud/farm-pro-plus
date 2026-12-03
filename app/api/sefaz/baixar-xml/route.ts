@@ -2,6 +2,7 @@ import { exigirSessao } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { traduzirErroCertificado } from '@/lib/nfe/certificado'
 import { cienciaEBaixarXmlRecebida } from '@/lib/nfe/baixar-xml-recebida'
+import { jsonErro } from '@/lib/api-resposta'
 
 /**
  * Baixa o XML completo de uma NF-e recebida que está só como resumo:
@@ -16,19 +17,19 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as { chave?: string; produtorId?: string }
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   const chave = String(corpo.chave || '').replace(/\D/g, '')
   if (chave.length !== 44) {
-    return Response.json({ ok: false, erro: 'Informe a chave de acesso com 44 dígitos.' }, { status: 400 })
+    return jsonErro(400, 'Informe a chave de acesso com 44 dígitos.')
   }
 
   const nota = await prisma.nfeRecebida.findFirst({
     where: { contaId: gate.contaId, chaveAcesso: chave },
   })
   if (!nota) {
-    return Response.json({ ok: false, erro: 'NF-e não encontrada em Compras.' }, { status: 404 })
+    return jsonErro(404, 'NF-e não encontrada em Compras.')
   }
   if (nota.payloadXml?.trim()) {
     if (nota.statusProcessamento === 'AGUARDANDO_XML' || nota.resumo) {
@@ -71,13 +72,7 @@ export async function POST(request: Request) {
   }
 
   if (!produtor?.certificadoPfx || !produtor.certificadoSenha) {
-    return Response.json(
-      {
-        ok: false,
-        erro: 'Cadastre o certificado A1 do produtor destinatário para baixar o XML.',
-      },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Cadastre o certificado A1 do produtor destinatário para baixar o XML.')
   }
 
   const validadeFmt =
@@ -131,6 +126,6 @@ export async function POST(request: Request) {
       nomeProdutor: produtor.nome,
       validadeFim: validadeFmt,
     })
-    return Response.json({ ok: false, erro: mensagem }, { status: 422 })
+    return jsonErro(422, mensagem)
   }
 }

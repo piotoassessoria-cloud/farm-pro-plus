@@ -1,5 +1,6 @@
 import { criarMatriculaImovel } from '@/lib/persistencia-sqlite'
 import { exigirSessao } from '@/lib/auth'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
   const gate = await exigirSessao()
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as typeof body
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   try {
     const item = await criarMatriculaImovel(
@@ -29,9 +30,6 @@ export async function POST(request: Request) {
     )
     return Response.json({ ok: true, item })
   } catch (error) {
-    return Response.json(
-      { ok: false, erro: error instanceof Error ? error.message : 'Falha ao cadastrar matrícula.' },
-      { status: 400 },
-    )
+    return respostaDeErro(error, 'Falha ao cadastrar matrícula.')
   }
 }

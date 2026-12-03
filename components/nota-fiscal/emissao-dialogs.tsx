@@ -4,7 +4,13 @@ import { ClienteRapidoDialog } from './cliente-rapido-dialog'
 import { ProductDialog } from './product-dialog'
 import { TransferenciaDialog } from './transferencia-dialog'
 import { VisualizarNotaDialog } from './visualizar-nota-dialog'
-import type { EmissaoNotaApi } from './use-emissao-nota'
+import {
+  CAD_CLIENTES_KEY,
+  clientesIniciais,
+  clientesParaOpcoes,
+  loadCadastro,
+} from './types'
+import { garantirDestinatarioTransferencia, type EmissaoNotaApi } from './use-emissao-nota'
 
 /** Dialogs fora do form `hidden` — necessários no wizard mobile. */
 export function EmissaoDialogs({ api }: { api: EmissaoNotaApi }) {
@@ -17,8 +23,14 @@ export function EmissaoDialogs({ api }: { api: EmissaoNotaApi }) {
     onClienteCriado,
     transferenciaAberta, setTransferenciaAberta,
     cadPropriedades,
+    cadProdutores,
+    cadClientes,
+    setCadClientes,
+    setOpcoesClientes,
+    produtor,
     propriedade, setPropriedade,
     destinoPropriedade, setDestinoPropriedade,
+    setCliente,
     preview, setPreview,
     emitindo, erroEmissao, setErroEmissao,
     emitirRascunho,
@@ -42,6 +54,19 @@ export function EmissaoDialogs({ api }: { api: EmissaoNotaApi }) {
         onConfirm={(origem, destino) => {
           setPropriedade(origem)
           setDestinoPropriedade(destino)
+          const emitente = cadProdutores.find((item) => item.id === produtor) || cadProdutores[0]
+          const propDestino = cadPropriedades.find((item) => item.id === destino)
+          if (emitente && propDestino) {
+            const clienteId = garantirDestinatarioTransferencia({
+              produtor: emitente,
+              destino: propDestino,
+              clientes: cadClientes,
+            })
+            const atualizados = loadCadastro(CAD_CLIENTES_KEY, clientesIniciais)
+            setCadClientes(atualizados)
+            setOpcoesClientes(clientesParaOpcoes(atualizados))
+            setCliente(clienteId)
+          }
           setTransferenciaAberta(false)
         }}
       />

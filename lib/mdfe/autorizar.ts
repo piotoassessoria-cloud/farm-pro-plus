@@ -13,6 +13,7 @@ export type PedidoManifestoCompleto = PedidoManifesto & {
 
 export async function autorizarManifesto(
   pedido: PedidoManifestoCompleto,
+  contaId?: string | null,
 ): Promise<RetornoSefaz & { chave?: string; numero?: number; serie?: number; duplicidade?: boolean }> {
   try {
     if (!pedido.certificadoPfx || !pedido.certificadoSenha) {
@@ -51,7 +52,7 @@ export async function autorizarManifesto(
       return { ...retorno, autorizado: false, chave, numero: pedido.numero, serie }
     }
 
-    await confirmarNumeroAutorizado('mdfe', serie, pedido.numero).catch(() => null)
+    await confirmarNumeroAutorizado('mdfe', serie, pedido.numero, contaId).catch(() => null)
     return { ...retorno, autorizado: true, chave, numero: pedido.numero, serie }
   } catch (error) {
     return {

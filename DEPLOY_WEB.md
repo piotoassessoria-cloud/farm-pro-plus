@@ -1,6 +1,6 @@
-# AgroNota na web (HTTPS gratuito via Cloudflare Tunnel)
+# Farm Pro + na web (HTTPS gratuito via Cloudflare Tunnel)
 
-O AgroNota continua rodando **localmente** (Next.js + SQLite). O Cloudflare Tunnel só publica a porta `3000` com HTTPS, sem abrir firewall nem mudar o banco.
+O Farm Pro + continua rodando **localmente** (Next.js + SQLite). O Cloudflare Tunnel só publica a porta `3000` com HTTPS, sem abrir firewall nem mudar o banco.
 
 Requisitos: Node.js, projeto instalado (`npm install`), e o app sobe em `http://localhost:3000`.
 
@@ -42,7 +42,7 @@ npm run tunnel
 
 ## B0) URL fixa **sem** domínio Cloudflare — ngrok (grátis)
 
-Conta free do ngrok inclui **1 domínio estático** (ex.: `agronota-luis.ngrok-free.app`).
+Conta free do ngrok inclui **1 domínio estático** (ex.: `farmpro-luis.ngrok-free.app`).
 
 1. Cadastro: https://dashboard.ngrok.com/signup  
 2. Authtoken: https://dashboard.ngrok.com/get-started/your-authtoken  
@@ -77,7 +77,7 @@ $env:TUNNEL_HOSTNAME="app.seuprodutor.com.br"
 npm run tunnel:setup
 ```
 
-Isso faz login no browser (1×), cria o túnel `agronota`, aponta o DNS e grava `.tunnel/config.yml` (gitignored).
+Isso faz login no browser (1×), cria o túnel `farmpro`, aponta o DNS e grava `.tunnel/config.yml` (gitignored).
 
 3. Depois, sempre:
 
@@ -97,8 +97,8 @@ TUNNEL_HOSTNAME=app.seuprodutor.com.br
 
 ```bash
 npx --yes cloudflared tunnel login
-npx --yes cloudflared tunnel create agronota
-npx --yes cloudflared tunnel route dns agronota app.seuprodutor.com.br
+npx --yes cloudflared tunnel create farmpro
+npx --yes cloudflared tunnel route dns farmpro app.seuprodutor.com.br
 ```
 
 Config em `%USERPROFILE%\.cloudflared\config.yml` ou use o gerado em `.tunnel/config.yml`.
@@ -115,13 +115,13 @@ npx --yes cloudflared service install
 
 ## Cookies e proxy
 
-- Login/logout gravam `agronota_session` com `secure` conforme HTTPS do cliente.
+- Login/logout gravam `farmpro_session` com `secure` conforme HTTPS do cliente (cookie legado `agronota_session` ainda é lido e migrado).
 - O `proxy.ts` redireciona login usando `x-forwarded-host` / `x-forwarded-proto`, para não mandar o usuário remoto para `localhost`.
 - Forçar cookie seguro: `COOKIE_SECURE=true` no `.env`.
 - Forçar cookie sem Secure (só diagnóstico local): `COOKIE_SECURE=false`.
 
 ## Segurança (rápido)
 
-- Use senha forte no AgroNota — a URL pública é acessível na internet enquanto o tunnel estiver ligado.
+- Use senha forte no Farm Pro + — a URL pública é acessível na internet enquanto o tunnel estiver ligado.
 - Em produção de longo prazo, prefira `next start` (build) em vez de `next dev`.
 - Não compartilhe o arquivo de credenciais do túnel (`.json` em `.cloudflared`).

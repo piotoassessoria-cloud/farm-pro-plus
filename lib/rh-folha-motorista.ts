@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db'
 import { idCentroPorCodigo } from '@/lib/centros-custo'
+import { ORIGEM, upsertPorOrigem } from '@/lib/lancamentos-sync'
 import { dataCalendarioOuAgora } from '@/lib/plantio'
 import {
   rotuloTipoFolha,
@@ -8,12 +9,12 @@ import {
   type TipoRemuneracao,
 } from '@/lib/rh'
 
-export const ORIGEM_COMISSAO_FRETE = 'COMISSAO_FRETE'
-export const ORIGEM_VALE_MOTORISTA = 'VALE_MOTORISTA'
-export const ORIGEM_DIARIA_VIAGEM = 'DIARIA_VIAGEM'
-export const ORIGEM_FOLHA_DESPESA = 'FOLHA_DESPESA'
-export const ORIGEM_COMISSAO_DESPESA = 'COMISSAO_DESPESA'
-export const ORIGEM_FECHAMENTO_FOLHA_MOT = 'FECHAMENTO_FOLHA_MOT'
+export const ORIGEM_COMISSAO_FRETE = ORIGEM.COMISSAO_FRETE
+export const ORIGEM_VALE_MOTORISTA = ORIGEM.VALE_MOTORISTA
+export const ORIGEM_DIARIA_VIAGEM = ORIGEM.DIARIA_VIAGEM
+export const ORIGEM_FOLHA_DESPESA = ORIGEM.FOLHA_DESPESA
+export const ORIGEM_COMISSAO_DESPESA = ORIGEM.COMISSAO_DESPESA
+export const ORIGEM_FECHAMENTO_FOLHA_MOT = ORIGEM.FECHAMENTO_FOLHA_MOT
 
 const ORIGENS_DESPESA_FOLHA = [
   ORIGEM_VALE_MOTORISTA,
@@ -436,7 +437,7 @@ export function ehDespesaGestaoSistema(detalhe: string, categoria?: string) {
     /\bSISTEMA\b/.test(d) ||
     /ASSINATURA/.test(d) ||
     /SOFTWARE|LICENCA|LICENÇA/.test(d) ||
-    /AGRONOTA/.test(d)
+    /AGRONOTA|FARM\s*PRO/.test(d)
   )
 }
 
@@ -728,10 +729,17 @@ export async function fecharFolhaMotorista(opcoes: {
 
   let liquido = 0
   for (const i of pendentes) {
-    liquido += i.natureza === 'DESCONTO' ? -i.valor : i.valor
+    const v = Number(i.valor)
+    if (!Number.isFinite(v)) continue
+    liquido += i.natureza === 'DESCONTO' ? -v : v
   }
-  // Vales já saíram no caixa da estrada: o líquido a pagar é só créditos − vales
-  if (liquido < 0) liquido = 0
+  // Vales já saíram no caixa da estrada: líquido a pagar = créditos − vales.
+  // Se negativo, registra o saldo residual como RECEBER (ajuste) para não sumir do financeiro.
+  const saldoNegativo = liquido < 0
+  const valorAbs = Math.abs(liquido)
+  if (!Number.isFinite(valorAbs)) {
+    throw new Error('Valor líquido inválido no fechamento da folha.')
+  }
 
   const fechamentoId = idNovo()
   const dataPag = opcoes.dataPagamento
@@ -750,37 +758,26 @@ export async function fecharFolhaMotorista(opcoes: {
       where: { id: { in: pendentes.map((p) => p.id) } },
       data: { status: 'PAGO', fechamentoId },
     })
-    if (liquido > 0) {
-      await tx.lancamentoFinanceiro.upsert({
-        where: {
-          origemTipo_origemId: {
-            origemTipo: ORIGEM_FECHAMENTO_FOLHA_MOT,
-            origemId: `${opcoes.funcionarioId}:${competencia}`,
-          },
-        },
-        create: {
+    if (valorAbs > 0) {
+      await upsertPorOrigem(
+        {
           id: fechamentoId,
-          descricao: `Folha motorista ${funcionario.nome} · ${competencia}`,
-          tipo: 'PAGAR',
-          categoria: 'FOLHA_PAGAMENTO',
-          valor: liquido,
-          dataVencimento: dataPag,
-          dataPagamento: dataPag,
-          status: 'PAGO',
-          centroCustoId: centroFrota,
+          contaId,
           origemTipo: ORIGEM_FECHAMENTO_FOLHA_MOT,
           origemId: `${opcoes.funcionarioId}:${competencia}`,
-          contaId,
-        },
-        update: {
-          descricao: `Folha motorista ${funcionario.nome} · ${competencia}`,
-          valor: liquido,
+          descricao: saldoNegativo
+            ? `Ajuste folha motorista ${funcionario.nome} · ${competencia} (vales > créditos)`
+            : `Folha motorista ${funcionario.nome} · ${competencia}`,
+          tipo: saldoNegativo ? 'RECEBER' : 'PAGAR',
+          categoria: 'FOLHA_PAGAMENTO',
+          valor: valorAbs,
           dataVencimento: dataPag,
           dataPagamento: dataPag,
           status: 'PAGO',
           centroCustoId: centroFrota,
         },
-      })
+        tx,
+      )
     }
   })
 

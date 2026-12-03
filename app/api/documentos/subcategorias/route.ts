@@ -1,31 +1,26 @@
-import { exigirSessao } from '@/lib/auth'
 import {
   criarSubcategoriaDocumento,
   excluirSubcategoriaDocumento,
   listarSubcategoriasDocumento,
 } from '@/lib/documentos'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   try {
     const { searchParams } = new URL(request.url)
     const itens = await listarSubcategoriasDocumento(searchParams.get('categoria'))
     return Response.json({ ok: true, subcategorias: itens })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao listar subcategorias.'
-    return Response.json({ ok: false, erro: mensagem, subcategorias: [] }, { status: 500 })
+    return respostaDeErro(error, 'Falha ao listar subcategorias.', { subcategorias: [] })
   }
 }
 
 export async function POST(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   let corpo: unknown
   try {
     corpo = await request.json()
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   const obj = (corpo && typeof corpo === 'object' ? corpo : {}) as {
     categoria?: string
@@ -39,26 +34,24 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, subcategoria: item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao cadastrar subcategoria.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }
 
 export async function DELETE(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id')
   if (!id?.trim()) {
-    return Response.json({ ok: false, erro: 'ID obrigatório.' }, { status: 400 })
+    return jsonErro(400, 'ID obrigatório.')
   }
   try {
     const removido = await excluirSubcategoriaDocumento(id)
     if (!removido) {
-      return Response.json({ ok: false, erro: 'Subcategoria não encontrada.' }, { status: 404 })
+      return jsonErro(404, 'Subcategoria não encontrada.')
     }
     return Response.json({ ok: true, id })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir subcategoria.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

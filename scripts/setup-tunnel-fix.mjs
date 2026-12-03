@@ -17,7 +17,7 @@ import os from 'node:os'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const tunnelDir = path.join(root, '.tunnel')
 const cloudflaredHome = path.join(os.homedir(), '.cloudflared')
-const tunnelName = process.env.TUNNEL_NAME || 'agronota'
+const tunnelName = process.env.TUNNEL_NAME || 'farmpro'
 const hostname = (process.env.TUNNEL_HOSTNAME || '').trim().toLowerCase()
 
 function run(cmd, args) {

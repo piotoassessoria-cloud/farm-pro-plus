@@ -9,6 +9,7 @@ import type {
 } from '@/components/nota-fiscal/types'
 import { CONTA_PADRAO } from '@/lib/conta'
 import { prisma } from '@/lib/db'
+import { corrigirTotaisFiscaisNota } from '@/lib/nfe/totais-fiscais'
 
 function parseJson<T>(valor: string, fallback: T): T {
   try {
@@ -262,7 +263,7 @@ export function notaParaApi(row: NotaFiscal): NotaFiscalEmitida {
     total: row.total,
     status: (row.status as NotaFiscalEmitida['status']) || 'RASCUNHO',
   })
-  return {
+  const base: NotaFiscalEmitida = {
     ...payload,
     id: row.id,
     numeroNota: row.numeroNota ?? payload.numeroNota,
@@ -276,6 +277,8 @@ export function notaParaApi(row: NotaFiscal): NotaFiscalEmitida {
     // Coluna status do SQLite manda — evita rascunho “fantasma” no payload antigo.
     status: (row.status as NotaFiscalEmitida['status']) || payload.status || 'RASCUNHO',
   }
+  // Preferir vNF do XML autorizado (DANFE) em vez do total float antigo.
+  return corrigirTotaisFiscaisNota(base)
 }
 
 export function notaDeApi(

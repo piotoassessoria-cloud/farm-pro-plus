@@ -32,6 +32,8 @@ export type ItemNfe = {
   icmsStRetido?: number
   icmsSubstituto?: number
   classificacaoIbs?: string
+  /** Informações adicionais do produto (`infAdProd`) — ex.: nº de série. */
+  infAdProd?: string
 }
 
 export type PedidoAutorizacao = {

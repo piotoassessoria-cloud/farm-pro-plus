@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import { DatabaseBackup } from 'lucide-react'
 import { recarregarDadosLocais } from '@/lib/dados-locais'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 export function BackupDadosButton() {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -15,7 +16,7 @@ export function BackupDadosButton() {
     setAviso('')
     try {
       const res = await fetch('/api/backup', { cache: 'no-store' })
-      if (!res.ok) throw new Error('Não foi possível exportar o backup.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível exportar o backup.'))
       const backup = await res.json()
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
@@ -23,12 +24,12 @@ export function BackupDadosButton() {
       const data = new Date()
       const carimbo = `${data.getFullYear()}${String(data.getMonth() + 1).padStart(2, '0')}${String(data.getDate()).padStart(2, '0')}`
       a.href = url
-      a.download = `agronota-sqlite-${carimbo}.json`
+      a.download = `farmpro-sqlite-${carimbo}.json`
       a.click()
       URL.revokeObjectURL(url)
       setAviso('Backup JSON baixado.')
     } catch (error) {
-      setAviso(error instanceof Error ? error.message : 'Falha no export.')
+      setAviso(mensagemErroCatch(error, 'Falha no export.'))
     } finally {
       setBusy(false)
     }
@@ -49,12 +50,16 @@ export function BackupDadosButton() {
         body: JSON.stringify(backup),
       })
       const dado = (await res.json().catch(() => null)) as { ok?: boolean; erro?: string } | null
-      if (!res.ok || !dado?.ok) throw new Error(dado?.erro || 'Não foi possível restaurar.')
+      if (!res.ok || dado?.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível restaurar.')),
+        )
+      }
       await recarregarDadosLocais()
       setAviso('Backup restaurado no banco local.')
-      window.dispatchEvent(new Event('agronota:notas-atualizadas'))
+      window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
     } catch (error) {
-      setAviso(error instanceof Error ? error.message : 'Falha na restauração.')
+      setAviso(mensagemErroCatch(error, 'Falha na restauração.'))
     } finally {
       setBusy(false)
     }

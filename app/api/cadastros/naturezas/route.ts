@@ -5,6 +5,7 @@ import {
   naturezaParaCadastro,
   upsertNatureza,
 } from '@/lib/naturezas'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -29,21 +30,23 @@ export async function GET(request: Request) {
       ),
     })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao listar naturezas.'
-    return Response.json({ ok: false, erro: mensagem, naturezas: [] }, { status: 500 })
+    return respostaDeErro(error, 'Falha ao listar naturezas.', { naturezas: [] })
   }
 }
 
 export async function POST(request: Request) {
+  const gate = await exigirSessao()
+  if (!gate.ok) return gate.response
   let corpo: Record<string, unknown>
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   try {
     const item = await upsertNatureza({
       id: corpo.id ? String(corpo.id) : undefined,
+      contaId: gate.contaId,
       descricao: String(corpo.descricao || ''),
       cfopPadrao: String(corpo.cfopPadrao || corpo.cfop || ''),
       ativo: corpo.ativo !== false && corpo.situacao !== 'inativa',
@@ -65,18 +68,20 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar natureza.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }
 
 export async function DELETE(request: Request) {
+  const gate = await exigirSessao()
+  if (!gate.ok) return gate.response
   const id = new URL(request.url).searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id.')
   try {
-    await excluirNatureza(id)
+    await excluirNatureza(id, gate.contaId)
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

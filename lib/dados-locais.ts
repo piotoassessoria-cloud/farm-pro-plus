@@ -63,7 +63,7 @@ async function putJson(url: string, body: unknown) {
 
 function avisarNotasAtualizadas() {
   if (typeof window === 'undefined') return
-  window.dispatchEvent(new Event('agronota:notas-atualizadas'))
+  window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
 }
 
 /** Zera o cache em memória (troca de sessão/conta). */
@@ -156,6 +156,7 @@ export async function hidratarDadosLocais(): Promise<void> {
       cache.produtos = migrados.produtos
       cache.notas = migrados.notas
       cache.pronto = true
+      await alinharTotaisFiscaisCache()
       avisarNotasAtualizadas()
       return
     }
@@ -167,7 +168,44 @@ export async function hidratarDadosLocais(): Promise<void> {
   cache.produtos = produtos
   cache.notas = notas
   cache.pronto = true
+  await alinharTotaisFiscaisCache()
   avisarNotasAtualizadas()
+}
+
+async function alinharTotaisFiscaisCache() {
+  const { corrigirTotaisFiscaisNota, totaisFiscaisDiferem } = await import('@/lib/nfe/totais-fiscais')
+  let mudou = false
+  const corrigidas = cache.notas.map((nota) => {
+    const proxima = corrigirTotaisFiscaisNota(nota)
+    if (totaisFiscaisDiferem(nota, proxima)) mudou = true
+    return proxima
+  })
+  if (!mudou) return
+  cache.notas = corrigidas
+  await putJson(ROTAS.notas, corrigidas)
+}
+
+/** Atualiza só a memória local (ex.: após GET). Não dispara PUT. */
+export function alinharCadastroCache(key: string, items: unknown[]) {
+  if (key === 'cad_produtores') {
+    cache.produtores = items as ProdutorCadastro[]
+    cache.pronto = true
+    return
+  }
+  if (key === 'cad_propriedades') {
+    cache.propriedades = items as PropriedadeCadastro[]
+    cache.pronto = true
+    return
+  }
+  if (key === 'cad_clientes') {
+    cache.clientes = items as ClienteCadastro[]
+    cache.pronto = true
+    return
+  }
+  if (key === 'cad_produtos') {
+    cache.produtos = items as Produto[]
+    cache.pronto = true
+  }
 }
 
 export function gravarCadastroCache(key: string, items: unknown[]) {

@@ -4,7 +4,8 @@ import type { Sessao } from '@/lib/auth-client'
 export type { Sessao }
 
 /** Prefixo partilhado só para migração; dados vivos ficam por utilizador logado. */
-const PREFIXO_APP = 'agronota:app:'
+const PREFIXO_APP = 'farmpro:app:'
+const PREFIXO_APP_LEGADO = 'agronota:app:'
 const cacheItens = new Map<string, string | null>()
 let hidratacao: Promise<void> | null = null
 let sessaoAtual: Sessao | null = null
@@ -27,18 +28,26 @@ export function sair() {
 
 export function chaveUsuario(key: string) {
   const id = sessaoAtual?.id ?? 'sem-sessao'
+  return `farmpro:${id}:${key}`
+}
+
+function chaveUsuarioLegada(key: string) {
+  const id = sessaoAtual?.id ?? 'sem-sessao'
   return `agronota:${id}:${key}`
 }
 
 /**
- * Prefixo antigo `agronota:app:` — só a conta principal pode ler (migração one-shot).
+ * Prefixo `farmpro:app:` / prefixo legado pré-rebrand — só a conta principal pode ler (migração one-shot).
  * Contas isoladas NÃO herdam esse cache (evita vazamento entre produtores).
  */
 function lerLegado(key: string): string | null {
   if (typeof window === 'undefined') return null
   if (sessaoAtual?.contaId && sessaoAtual.contaId !== 'default') return null
   try {
-    return localStorage.getItem(`${PREFIXO_APP}${key}`)
+    return (
+      localStorage.getItem(`${PREFIXO_APP}${key}`) ||
+      localStorage.getItem(`${PREFIXO_APP_LEGADO}${key}`)
+    )
   } catch {
     return null
   }
@@ -53,6 +62,17 @@ export function lerItem(key: string): string | null {
     if (direto != null) {
       cacheItens.set(completa, direto)
       return direto
+    }
+    const legadaUser = localStorage.getItem(chaveUsuarioLegada(key))
+    if (legadaUser != null) {
+      cacheItens.set(completa, legadaUser)
+      try {
+        localStorage.setItem(completa, legadaUser)
+        localStorage.removeItem(chaveUsuarioLegada(key))
+      } catch {
+        // ignore
+      }
+      return legadaUser
     }
     const legado = lerLegado(key)
     if (legado != null) {
@@ -75,19 +95,19 @@ export function limparCacheLocalDoUsuario() {
   if (typeof window === 'undefined') return
   const id = sessaoAtual?.id
   if (!id) return
-  const prefixo = `agronota:${id}:`
+  const prefixos = [`farmpro:${id}:`, `agronota:${id}:`]
   const remover: string[] = []
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i)
-      if (k?.startsWith(prefixo)) remover.push(k)
+      if (k && prefixos.some((p) => k.startsWith(p))) remover.push(k)
     }
     for (const k of remover) localStorage.removeItem(k)
   } catch {
     // ignore
   }
   for (const k of [...cacheItens.keys()]) {
-    if (k.startsWith(prefixo)) cacheItens.delete(k)
+    if (prefixos.some((p) => k.startsWith(p))) cacheItens.delete(k)
   }
   hidratacao = null
 }
@@ -99,6 +119,11 @@ export function gravarItem(key: string, valor: string) {
   const pesada = CHAVES_PESADAS.has(key)
   try {
     localStorage.setItem(completa, valor)
+    try {
+      localStorage.removeItem(chaveUsuarioLegada(key))
+    } catch {
+      // ignore
+    }
   } catch {
     if (pesada) {
       try {
@@ -127,14 +152,19 @@ export function hidratarArmazenamento(): Promise<void> {
     hidratacao = (async () => {
       for (const logica of CHAVES_PESADAS) {
         const completa = chaveUsuario(logica)
-        const doIdb = await idbLer(completa)
+        const legada = chaveUsuarioLegada(logica)
+        let doIdb = await idbLer(completa)
+        if (doIdb == null) doIdb = await idbLer(legada)
         if (doIdb != null) {
           cacheItens.set(completa, doIdb)
           continue
         }
         let doLs: string | null = null
         try {
-          doLs = localStorage.getItem(completa) ?? lerLegado(logica)
+          doLs =
+            localStorage.getItem(completa) ??
+            localStorage.getItem(legada) ??
+            lerLegado(logica)
         } catch {
           doLs = null
         }
@@ -143,6 +173,7 @@ export function hidratarArmazenamento(): Promise<void> {
           await idbGravar(completa, doLs)
           try {
             localStorage.setItem(completa, doLs)
+            localStorage.removeItem(legada)
           } catch {
             // ignore
           }

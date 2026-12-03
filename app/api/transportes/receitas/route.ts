@@ -4,6 +4,7 @@ import {
   listarReceitasFrete,
   upsertReceitaFrete,
 } from '@/lib/persistencia-transportes'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (
     !dado?.codigoViagem ||
@@ -37,10 +38,7 @@ export async function POST(request: Request) {
     !dado?.destino ||
     !dado?.produto
   ) {
-    return Response.json(
-      { ok: false, erro: 'Informe código, data, placa, motorista, origem, destino e produto.' },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Informe código, data, placa, motorista, origem, destino e produto.')
   }
   try {
     const item = await upsertReceitaFrete({
@@ -50,23 +48,19 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
 export async function DELETE(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
-
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id.')
   try {
-    await excluirReceitaFrete(id, gate.contaId)
+    await excluirReceitaFrete(id)
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    const status = mensagem.includes('não encontr') ? 404 : 500
-    return Response.json({ ok: false, erro: mensagem }, { status })
+    return jsonErro(500, mensagem)
   }
 }

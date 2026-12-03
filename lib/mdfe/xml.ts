@@ -24,6 +24,8 @@ export type PedidoManifesto = {
   /** cMDF de 8 dígitos; se informado, a chave não muda na retransmissão. */
   cMDFe?: string
   chavesNfe?: string[]
+  /** Chaves de CT-e (modelo 57) vinculados à carga. */
+  chavesCte?: string[]
   reboques?: ReboqueManifesto[]
   placaReboque?: string
   ufReboque?: string
@@ -66,8 +68,15 @@ export function montarMdfe(pedido: PedidoManifesto): { xml: string; chave: strin
   const emitente = local(pedido.emitente, pedido.municipioCarrega, pedido.ufIni, 'emitente')
   const carga = local(pedido.emitente, pedido.municipioCarrega, pedido.ufIni, 'carregamento')
   const descarga = local(pedido.emitente, pedido.municipioDescarga, pedido.ufFim, 'descarga')
-  const chavesNfe = [...new Set((pedido.chavesNfe?.length ? pedido.chavesNfe : [pedido.chaveNfe]).map((chave) => chave.replace(/\D/g, '')))]
-  if (chavesNfe.length === 0 || chavesNfe.some((chave) => chave.length !== 44)) throw new Error('Cada nota do manifesto precisa ter a chave de acesso com 44 dígitos.')
+  const chavesNfe = [...new Set((pedido.chavesNfe?.length ? pedido.chavesNfe : pedido.chaveNfe ? [pedido.chaveNfe] : []).map((chave) => chave.replace(/\D/g, '')))]
+  const chavesCte = [...new Set((pedido.chavesCte || []).map((chave) => chave.replace(/\D/g, '')).filter((chave) => chave.length === 44))]
+  if (chavesNfe.length === 0 && chavesCte.length === 0) {
+    throw new Error('Informe ao menos uma NF-e ou CT-e no manifesto.')
+  }
+  if (chavesNfe.some((chave) => chave.length !== 44)) throw new Error('Cada NF-e do manifesto precisa ter a chave de acesso com 44 dígitos.')
+  if ((pedido.chavesCte || []).some((chave) => chave.replace(/\D/g, '').length > 0 && chave.replace(/\D/g, '').length !== 44)) {
+    throw new Error('Cada CT-e do manifesto precisa ter a chave de acesso com 44 dígitos.')
+  }
   const documento = pedido.emitente.documento.replace(/\D/g, '')
   if (documento.length !== 11 && documento.length !== 14) throw new Error('O CPF/CNPJ do produtor está incompleto.')
   const ie = pedido.emitente.inscricaoEstadual.replace(/\D/g, '')
@@ -101,7 +110,11 @@ export function montarMdfe(pedido: PedidoManifesto): { xml: string; chave: strin
   const reboque = grupoReboques(pedido, documento)
   const tpRod = codigoLista(pedido.tpRod, ['01', '02', '03', '04', '05', '06'], '06')
   const tpCar = codigoLista(pedido.tpCar, ['00', '01', '02', '03', '04', '05'], '00')
-  const notasXml = chavesNfe.map((chave) => `<infNFe><chNFe>${chave}</chNFe></infNFe>`).join('')
+  const notasXml = chavesNfe.map((ch) => `<infNFe><chNFe>${ch}</chNFe></infNFe>`).join('')
+  const ctesXml = chavesCte.map((ch) => `<infCTe><chCTe>${ch}</chCTe></infCTe>`).join('')
+  const totDocs =
+    (chavesNfe.length ? `<qNFe>${chavesNfe.length}</qNFe>` : '') +
+    (chavesCte.length ? `<qCTe>${chavesCte.length}</qCTe>` : '')
   const fone = pedido.emitente.telefone.replace(/\D/g, '')
   const ambiente = ambienteDe(pedido.ambiente)
   const infAdic =
@@ -114,7 +127,7 @@ export function montarMdfe(pedido: PedidoManifesto): { xml: string; chave: strin
     .map((uf) => `<infPercurso><UFPer>${uf}</UFPer></infPercurso>`)
     .join('')
 
-  const xml = `<MDFe xmlns="http://www.portalfiscal.inf.br/mdfe"><infMDFe Id="MDFe${chave}" versao="3.00"><ide><cUF>${cUF}</cUF><tpAmb>${tpAmbDe(ambiente)}</tpAmb><tpEmit>2</tpEmit><mod>58</mod><serie>${Number(serie)}</serie><nMDF>${nMDF}</nMDF><cMDF>${codigo}</cMDF><cDV>${chave.slice(43)}</cDV><modal>1</modal><dhEmi>${agora.iso}</dhEmi><tpEmis>1</tpEmis><procEmi>0</procEmi><verProc>AgroNota 0.1</verProc><UFIni>${ufIni}</UFIni><UFFim>${ufFim}</UFFim><infMunCarrega><cMunCarrega>${carga.codigo}</cMunCarrega><xMunCarrega>${texto(carga.nome, 60)}</xMunCarrega></infMunCarrega>${percurso}</ide><emit>${documento.length === 14 ? `<CNPJ>${documento}</CNPJ>` : `<CPF>${documento}</CPF>`}<IE>${ie}</IE><xNome>${texto(pedido.emitente.nome, 60)}</xNome><enderEmit><xLgr>${texto(emitente.logradouro, 60)}</xLgr><nro>${texto(pedido.emitente.numero || 'SN', 60)}</nro><xBairro>${texto(emitente.bairro, 60)}</xBairro><cMun>${emitente.codigo}</cMun><xMun>${texto(emitente.nome, 60)}</xMun><CEP>${emitente.cep}</CEP><UF>${emitente.uf}</UF>${fone.length >= 6 ? `<fone>${fone.slice(0, 12)}</fone>` : ''}</enderEmit></emit><infModal versaoModal="3.00"><rodo><veicTracao><placa>${placa}</placa><tara>${Math.round(pedido.taraKg)}</tara>${prop}<condutor><xNome>${texto(pedido.condutorNome, 60)}</xNome><CPF>${cpfCondutor}</CPF></condutor><tpRod>${tpRod}</tpRod><tpCar>${tpCar}</tpCar><UF>${pedido.ufVeiculo.toUpperCase()}</UF></veicTracao>${reboque}</rodo></infModal><infDoc><infMunDescarga><cMunDescarga>${descarga.codigo}</cMunDescarga><xMunDescarga>${texto(descarga.nome, 60)}</xMunDescarga>${notasXml}</infMunDescarga></infDoc>${seguro}<tot><qNFe>${chavesNfe.length}</qNFe><vCarga>${pedido.valorCarga.toFixed(2)}</vCarga><cUnid>01</cUnid><qCarga>${pedido.pesoKg.toFixed(4)}</qCarga></tot>${infAdic}</infMDFe></MDFe>`
+  const xml = `<MDFe xmlns="http://www.portalfiscal.inf.br/mdfe"><infMDFe Id="MDFe${chave}" versao="3.00"><ide><cUF>${cUF}</cUF><tpAmb>${tpAmbDe(ambiente)}</tpAmb><tpEmit>2</tpEmit><mod>58</mod><serie>${Number(serie)}</serie><nMDF>${nMDF}</nMDF><cMDF>${codigo}</cMDF><cDV>${chave.slice(43)}</cDV><modal>1</modal><dhEmi>${agora.iso}</dhEmi><tpEmis>1</tpEmis><procEmi>0</procEmi><verProc>FarmPro+ 0.1</verProc><UFIni>${ufIni}</UFIni><UFFim>${ufFim}</UFFim><infMunCarrega><cMunCarrega>${carga.codigo}</cMunCarrega><xMunCarrega>${texto(carga.nome, 60)}</xMunCarrega></infMunCarrega>${percurso}</ide><emit>${documento.length === 14 ? `<CNPJ>${documento}</CNPJ>` : `<CPF>${documento}</CPF>`}<IE>${ie}</IE><xNome>${texto(pedido.emitente.nome, 60)}</xNome><enderEmit><xLgr>${texto(emitente.logradouro, 60)}</xLgr><nro>${texto(pedido.emitente.numero || 'SN', 60)}</nro><xBairro>${texto(emitente.bairro, 60)}</xBairro><cMun>${emitente.codigo}</cMun><xMun>${texto(emitente.nome, 60)}</xMun><CEP>${emitente.cep}</CEP><UF>${emitente.uf}</UF>${fone.length >= 6 ? `<fone>${fone.slice(0, 12)}</fone>` : ''}</enderEmit></emit><infModal versaoModal="3.00"><rodo><veicTracao><placa>${placa}</placa><tara>${Math.round(pedido.taraKg)}</tara>${prop}<condutor><xNome>${texto(pedido.condutorNome, 60)}</xNome><CPF>${cpfCondutor}</CPF></condutor><tpRod>${tpRod}</tpRod><tpCar>${tpCar}</tpCar><UF>${pedido.ufVeiculo.toUpperCase()}</UF></veicTracao>${reboque}</rodo></infModal><infDoc><infMunDescarga><cMunDescarga>${descarga.codigo}</cMunDescarga><xMunDescarga>${texto(descarga.nome, 60)}</xMunDescarga>${notasXml}${ctesXml}</infMunDescarga></infDoc>${seguro}<tot>${totDocs}<vCarga>${pedido.valorCarga.toFixed(2)}</vCarga><cUnid>01</cUnid><qCarga>${pedido.pesoKg.toFixed(4)}</qCarga></tot>${infAdic}</infMDFe></MDFe>`
 
   return { xml, chave, serie: serieNumero }
 }

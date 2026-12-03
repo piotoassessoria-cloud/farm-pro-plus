@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { limparCookieSessao } from '@/lib/auth'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
   try {
@@ -7,6 +8,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('[auth/logout]', error)
-    return NextResponse.json({ ok: false, erro: 'Falha ao sair.' }, { status: 500 })
+    return jsonErro(500, 'Falha ao sair.')
   }
 }

@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { dashboardTransportes } from '@/lib/persistencia-transportes'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -17,6 +18,6 @@ export async function GET(request: Request) {
     return Response.json({ ok: true, resumo })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao calcular dashboard.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

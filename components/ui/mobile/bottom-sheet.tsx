@@ -17,13 +17,13 @@ export function BottomSheet({
   title?: string
   children: ReactNode
   className?: string
-  /** default = handle + título escuro; primary = barra verde estilo app Agronota */
+  /** default = handle + título escuro; primary = barra de destaque (âmbar / petróleo) */
   tone?: 'default' | 'primary'
 }) {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-[60] sm:hidden">
+    <div className="fixed inset-0 z-50 sm:hidden">
       <button type="button" aria-label="Fechar" className="absolute inset-0 bg-black/45" onClick={onClose} />
       <div
         role="dialog"

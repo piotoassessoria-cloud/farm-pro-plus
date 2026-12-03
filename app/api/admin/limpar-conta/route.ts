@@ -1,5 +1,6 @@
 import { exigirAdmin } from '@/lib/auth'
 import { purgarContaPorEmailOuId } from '@/lib/limpar-conta'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 /**
  * ADMIN: limpa dados de uma conta e remove utilizador + Conta (exceto default).
@@ -17,14 +18,11 @@ export async function POST(request: Request) {
       removerUsuario?: boolean
     }
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   if (!corpo.email && !corpo.contaId) {
-    return Response.json(
-      { ok: false, erro: 'Informe email ou contaId.' },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Informe email ou contaId.')
   }
 
   try {
@@ -39,8 +37,10 @@ export async function POST(request: Request) {
       ...resultado,
     })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao limpar conta.'
-    const status = mensagem.includes('não encontrado') ? 404 : 500
-    return Response.json({ ok: false, erro: mensagem }, { status })
+    const msg = error instanceof Error ? error.message : ''
+    if (msg.includes('não encontrado')) {
+      return jsonErro(404, msg || 'Falha ao limpar conta.')
+    }
+    return respostaDeErro(error, 'Falha ao limpar conta.')
   }
 }

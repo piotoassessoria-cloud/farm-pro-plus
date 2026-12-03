@@ -6,6 +6,7 @@ import {
   listarExtratoFolhaMotorista,
 } from '@/lib/rh-folha-motorista'
 import { prisma } from '@/lib/db'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -87,16 +88,13 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as typeof corpo
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   try {
     if (corpo.acao === 'fechar') {
       if (!corpo.funcionarioId || !corpo.competencia) {
-        return Response.json(
-          { ok: false, erro: 'Informe funcionarioId e competencia.' },
-          { status: 400 },
-        )
+        return jsonErro(400, 'Informe funcionarioId e competencia.')
       }
       const resultado = await fecharFolhaMotorista({
         contaId: gate.contaId,
@@ -113,10 +111,7 @@ export async function POST(request: Request) {
 
     if (corpo.acao === 'lancar' || !corpo.acao) {
       if (!corpo.funcionarioId || !corpo.tipo || !corpo.data || corpo.valor == null) {
-        return Response.json(
-          { ok: false, erro: 'Informe funcionarioId, tipo, data e valor.' },
-          { status: 400 },
-        )
+        return jsonErro(400, 'Informe funcionarioId, tipo, data e valor.')
       }
       const tipo = String(corpo.tipo).toUpperCase() as
         | 'SALARIO_CLT'
@@ -137,9 +132,9 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, item })
     }
 
-    return Response.json({ ok: false, erro: 'Ação desconhecida.' }, { status: 400 })
+    return jsonErro(400, 'Ação desconhecida.')
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha na folha.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }

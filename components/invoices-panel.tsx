@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { CalendarDays, Filter, Search } from 'lucide-react'
 import { digitosIe, ieDaNota, inscricoesDoProdutor } from '@/lib/ie-emitente'
 import { buscarNotasContra, carregarNotasContraApi } from '@/lib/notas-contra'
@@ -20,13 +21,16 @@ import {
   type NotaFiscalEmitida,
   type ProdutorCadastro,
 } from '@/components/nota-fiscal/types'
-import { consumirAvisoPosTransmissao, lerNotasEmitidas } from '@/components/nota-fiscal/transmitir'
+import { consumirAvisoPosTransmissao, lerNotasEmitidas, sincronizarTotaisFiscaisNotas } from '@/components/nota-fiscal/transmitir'
+import { cteParaInvoice, cteParaNotaStub, type CteApi } from '@/lib/cte/ui'
 import { FiltrarNotasDialog, filtroAtivo, filtroVazio, passaFiltro, type FiltroNotas } from './filtrar-notas-dialog'
 import { FiltrarPeriodoDialog, dentroDoPeriodo, periodoPadrao, rotuloPeriodo, type PeriodoFiltro } from './filtrar-periodo-dialog'
 import { InvoicesTable, type LinhaNota } from './invoices-table'
 import { Box } from '@/components/ui/box'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { BotaoExplicarRejeicaoIa } from '@/components/consultor-fiscal/botao-explicar-rejeicao-ia'
+import { ImportKeysButton } from '@/components/import-keys-dialog'
 
 const tabs = [
   { id: 'produtor', label: 'Notas emitidas pelo produtor' },
@@ -34,7 +38,14 @@ const tabs = [
 ] as const
 
 export function InvoicesPanel() {
-  const [tab, setTab] = useState<(typeof tabs)[number]['id']>('produtor')
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const abaParam = searchParams.get('aba')
+  const cteIdParam = searchParams.get('cteId')
+  const deepLinkCteUsado = useRef(false)
+  const [tab, setTab] = useState<(typeof tabs)[number]['id']>(() =>
+    abaParam === 'cte' || cteIdParam ? 'contra' : 'produtor',
+  )
   const [query, setQuery] = useState('')
   const [periodo, setPeriodo] = useState<PeriodoFiltro>(periodoPadrao)
   const [periodoAberto, setPeriodoAberto] = useState(false)
@@ -49,18 +60,48 @@ export function InvoicesPanel() {
   const [avisoPosTransmissao, setAvisoPosTransmissao] = useState('')
   const [produtoresCad, setProdutoresCad] = useState<ProdutorCadastro[]>([])
   const [agoraMs, setAgoraMs] = useState<number | undefined>(undefined)
+  const [filtroModelo, setFiltroModelo] = useState<'todos' | '55' | '57'>(() =>
+    abaParam === 'cte' || cteIdParam ? '57' : 'todos',
+  )
+  const [cteIdParaAbrir, setCteIdParaAbrir] = useState<string | null>(cteIdParam)
+
+  async function carregarCtes(): Promise<{ emitidos: LinhaNota[]; tomados: LinhaNota[] }> {
+    try {
+      const res = await fetch('/api/cte', { cache: 'no-store' })
+      const json = (await res.json()) as { ok?: boolean; ctes?: CteApi[] }
+      if (!json.ok || !json.ctes) return { emitidos: [], tomados: [] }
+      const emitidos: LinhaNota[] = []
+      const tomados: LinhaNota[] = []
+      for (const cte of json.ctes) {
+        const linha: LinhaNota = {
+          ...cteParaInvoice(cte),
+          notaEmitida: cteParaNotaStub(cte),
+        }
+        if (cte.origem === 'EMITIDA') emitidos.push(linha)
+        else tomados.push(linha)
+      }
+      return { emitidos, tomados }
+    } catch {
+      return { emitidos: [], tomados: [] }
+    }
+  }
 
   async function carregarContra() {
     try {
-      const lista = await carregarNotasContraApi()
-      setContra(lista)
+      const [lista, ctes] = await Promise.all([carregarNotasContraApi(), carregarCtes()])
+      setContra([...ctes.tomados, ...lista])
     } catch {
       setContra([])
     }
   }
 
-  function carregarSalvas() {
-    setSalvas(lerNotasSalvas())
+  async function carregarSalvas() {
+    const nfe = lerNotasSalvas().map((linha) => ({
+      ...linha,
+      modeloDocumento: linha.modeloDocumento || ('55' as const),
+    }))
+    const ctes = await carregarCtes()
+    setSalvas([...ctes.emitidos, ...nfe])
     setProdutoresCad(loadCadastro(CAD_PRODUTORES_KEY, produtoresIniciais))
     void carregarContra()
   }
@@ -78,27 +119,57 @@ export function InvoicesPanel() {
 
   useEffect(() => {
     setAgoraMs(Date.now())
-    carregarSalvas()
+    void carregarSalvas()
     const texto = consumirAvisoPosTransmissao()
     if (texto) setAvisoPosTransmissao(texto)
     function atualizar() {
-      carregarSalvas()
+      void carregarSalvas()
     }
-    window.addEventListener('agronota:notas-atualizadas', atualizar)
-    return () => window.removeEventListener('agronota:notas-atualizadas', atualizar)
+    window.addEventListener('farmpro:notas-atualizadas', atualizar)
+    return () => window.removeEventListener('farmpro:notas-atualizadas', atualizar)
   }, [])
+
+  useEffect(() => {
+    if (abaParam === 'cte' || cteIdParam) {
+      setTab('contra')
+      setFiltroModelo('57')
+      if (cteIdParam) setCteIdParaAbrir(cteIdParam)
+    }
+  }, [abaParam, cteIdParam])
 
   useEffect(() => {
     if (tab !== 'contra') return
     void carregarContra()
   }, [tab])
 
+  function limparDeepLinkCte() {
+    if (deepLinkCteUsado.current) return
+    deepLinkCteUsado.current = true
+    setCteIdParaAbrir(null)
+    const path = typeof window !== 'undefined' ? window.location.pathname : '/notas'
+    router.replace(path, { scroll: false })
+  }
+
   const daAba = useMemo(() => (tab === 'contra' ? contra : salvas), [salvas, contra, tab])
   const opcoesEmitente = useMemo(() => opcoesDoFiltro(produtoresCad, salvas), [produtoresCad, salvas])
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return daAba.filter((inv) => combinaEmitente(inv, emitenteFiltro, produtoresCad) && passaFiltro(inv, filtro) && dentroDoPeriodo(inv.dataIso, periodo, agoraMs) && (!q || [inv.cliente, inv.emitente, inv.documento, inv.ie, inv.propriedade].join(' ').toLowerCase().includes(q)))
-  }, [daAba, query, emitenteFiltro, filtro, periodo, agoraMs, produtoresCad])
+    return daAba.filter((inv) => {
+      const modelo = inv.modeloDocumento || '55'
+      if (filtroModelo === '55' && modelo !== '55') return false
+      if (filtroModelo === '57' && modelo !== '57') return false
+      return (
+        combinaEmitente(inv, emitenteFiltro, produtoresCad) &&
+        passaFiltro(inv, filtro) &&
+        dentroDoPeriodo(inv.dataIso, periodo, agoraMs) &&
+        (!q ||
+          [inv.cliente, inv.emitente, inv.documento, inv.ie, inv.propriedade, inv.percursoCte, inv.placaCte]
+            .join(' ')
+            .toLowerCase()
+            .includes(q))
+      )
+    })
+  }, [daAba, query, emitenteFiltro, filtro, periodo, agoraMs, produtoresCad, filtroModelo])
   const totais = useMemo(() => {
     const receitas = rows.filter((inv) => inv.tipo === 'receita').reduce((soma, inv) => soma + inv.valor, 0)
     const despesas = rows.filter((inv) => inv.tipo === 'despesa').reduce((soma, inv) => soma + inv.valor, 0)
@@ -193,6 +264,21 @@ export function InvoicesPanel() {
               Filtrar
             </Button>
           </div>
+          <label className="relative w-full min-w-0 sm:w-56">
+            <span className="sr-only">Tipo de documento</span>
+            <select
+              value={filtroModelo}
+              onChange={(e) => setFiltroModelo(e.target.value as 'todos' | '55' | '57')}
+              className="h-11 w-full appearance-none rounded-lg border border-input bg-card pr-10 pl-3 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="todos">Todos os documentos</option>
+              <option value="55">Somente NF-e (55)</option>
+              <option value="57">Somente CT-e (57)</option>
+            </select>
+          </label>
+          <div className="hidden sm:block">
+            <ImportKeysButton />
+          </div>
           {tab === 'contra' && (
             <Button type="button" onClick={() => void buscarContra()} disabled={buscandoContra} className="w-full sm:w-auto">
               {buscandoContra ? 'Buscando...' : 'Buscar na SEFAZ'}
@@ -204,7 +290,12 @@ export function InvoicesPanel() {
             role="status"
             className="rounded-xl border border-primary/30 bg-accent px-4 py-3 text-sm font-medium text-accent-foreground"
           >
-            {avisoPosTransmissao}
+            <p>{avisoPosTransmissao}</p>
+            {/rejeit|cStat|SEFAZ|denegad/i.test(avisoPosTransmissao) ? (
+              <div className="mt-2">
+                <BotaoExplicarRejeicaoIa motivo={avisoPosTransmissao} modulo="NFE" />
+              </div>
+            ) : null}
           </div>
         )}
         {tab === 'contra' && avisoContra && (
@@ -216,7 +307,12 @@ export function InvoicesPanel() {
                 : 'border-[#d7e8dc] bg-[#f0f8f2] text-[#1d201f]'
             }`}
           >
-            {avisoContra}
+            <p>{avisoContra}</p>
+            {avisoErro ? (
+              <div className="mt-2">
+                <BotaoExplicarRejeicaoIa motivo={avisoContra} modulo="NFE" />
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -227,7 +323,17 @@ export function InvoicesPanel() {
           <Stat label="Saldo" value={formatBRL(totais.saldo)} />
         </dl>
 
-        <InvoicesTable rows={rows} onChange={carregarSalvas} vazio={tab === 'contra' && contra.length === 0 ? 'Nenhuma compra ou despesa recebida da SEFAZ.' : undefined} />
+        <InvoicesTable
+          rows={rows}
+          onChange={carregarSalvas}
+          cteIdParaAbrir={cteIdParaAbrir}
+          onCteDeepLinkConsumido={limparDeepLinkCte}
+          vazio={
+            tab === 'contra' && contra.length === 0
+              ? 'Nenhuma compra ou despesa recebida da SEFAZ.'
+              : undefined
+          }
+        />
         <FiltrarNotasDialog
           open={filtroAberto}
           filtro={filtro}
@@ -255,7 +361,7 @@ export function InvoicesPanel() {
 function lerNotasSalvas(): LinhaNota[] {
   if (typeof window === 'undefined') return []
   try {
-    const notas = lerNotasEmitidas()
+    const notas = sincronizarTotaisFiscaisNotas(lerNotasEmitidas())
     const clientesCad = loadCadastro(CAD_CLIENTES_KEY, clientesIniciais)
     const produtoresCad = loadCadastro(CAD_PRODUTORES_KEY, produtoresIniciais)
     const propriedadesCad = loadCadastro(CAD_PROPRIEDADES_KEY, propriedadesIniciais)

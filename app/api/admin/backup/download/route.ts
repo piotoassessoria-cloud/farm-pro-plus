@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { exigirAdmin } from '@/lib/auth'
 import { caminhoBackupSeguro } from '@/lib/backup'
+import { jsonErro } from '@/lib/api-resposta'
 
 /** Baixa um .zip de /backups (somente ADMIN). Query: ?nome=agronota-backup-....zip */
 export async function GET(request: Request) {
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
   const nome = String(url.searchParams.get('nome') || '').trim()
   const caminho = caminhoBackupSeguro(nome)
   if (!caminho) {
-    return Response.json({ ok: false, erro: 'Backup não encontrado.' }, { status: 404 })
+    return jsonErro(404, 'Backup não encontrado.')
   }
 
   const stream = createReadStream(caminho)

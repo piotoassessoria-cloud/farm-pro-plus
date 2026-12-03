@@ -2,12 +2,17 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Sprout } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { FarmProLogo } from '@/components/padrao/FarmProLogo'
 import { rotuloFuncao, type UsuarioPublico } from '@/lib/auth-client'
-
-const ULTIMO_EMAIL = 'agronota_ultimo_email'
+import {
+  ULTIMO_EMAIL_KEY,
+  ULTIMO_EMAIL_KEY_LEGADO,
+  gravarStorage,
+  lerStorageComMigracao,
+} from '@/lib/farmpro-brand'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 export default function LoginPage() {
   const search = useSearchParams()
@@ -26,7 +31,7 @@ export default function LoginPage() {
     const timeout = window.setTimeout(() => ctrl.abort(), 12_000)
     ;(async () => {
       try {
-        const ultimo = localStorage.getItem(ULTIMO_EMAIL) || ''
+        const ultimo = lerStorageComMigracao(ULTIMO_EMAIL_KEY, ULTIMO_EMAIL_KEY_LEGADO) || ''
         if (ultimo) setEmail(ultimo)
         const [me, boot] = await Promise.all([
           fetch('/api/auth/me', { cache: 'no-store', signal: ctrl.signal }),
@@ -82,19 +87,21 @@ export default function LoginPage() {
         usuario?: UsuarioPublico
         bootstrap?: boolean
       }
-      if (!res.ok || !dado.ok || !dado.usuario) {
-        setErro(dado.erro || 'Não foi possível entrar.')
-        if (dado.erro?.includes('administrador inicial')) setPrecisaBootstrap(true)
+      if (!res.ok || dado.ok === false || !dado.usuario) {
+        const msg =
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível entrar.'))
+        setErro(msg)
+        if (msg.includes('administrador inicial')) setPrecisaBootstrap(true)
         return
       }
       try {
-        localStorage.setItem(ULTIMO_EMAIL, email.trim().toLowerCase())
+        gravarStorage(ULTIMO_EMAIL_KEY, email.trim().toLowerCase(), ULTIMO_EMAIL_KEY_LEGADO)
       } catch {
         // ignore
       }
       window.location.assign(search.get('next') || '/')
-    } catch {
-      setErro('Falha de rede ao autenticar.')
+    } catch (erro) {
+      setErro(mensagemErroCatch(erro, 'Não foi possível autenticar.'))
     } finally {
       setEnviando(false)
     }
@@ -105,15 +112,12 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
-      <form onSubmit={enviar} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-sm ring-1 ring-black/5">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex size-12 items-center justify-center rounded-xl bg-[#1fa34a] text-white">
-            <Sprout className="size-7" aria-hidden="true" />
-          </span>
-          <div>
-            <p className="text-xl font-black tracking-tight text-[#1d201f]">AgroNota</p>
-            <p className="text-sm text-[#5b625f]">
+    <main className="flex min-h-dvh items-center justify-center bg-[linear-gradient(160deg,#0F2537_0%,#16334B_45%,#1E3A5F_100%)] px-4 py-10">
+      <form onSubmit={enviar} className="w-full max-w-md rounded-2xl bg-white p-8 shadow-lg ring-1 ring-[#1E3A5F]/20">
+        <div className="mb-6 flex flex-col gap-3">
+          <FarmProLogo showText scale="lg" iconSize={68} theme="light" />
+          <div className="min-w-0">
+            <p className="text-sm text-slate-600">
               {precisaBootstrap ? 'Crie o administrador inicial' : 'Entre com sua conta'}
             </p>
           </div>
@@ -165,7 +169,11 @@ export default function LoginPage() {
 
         {erro ? <p className="mt-4 rounded-lg bg-[#fdeceb] px-3 py-2 text-sm font-medium text-[#8a1f15]">{erro}</p> : null}
 
-        <Button type="submit" className="mt-6 w-full" disabled={enviando}>
+        <Button
+          type="submit"
+          className="mt-6 w-full bg-amber-600 text-white hover:bg-amber-700"
+          disabled={enviando}
+        >
           {enviando
             ? precisaBootstrap
               ? 'Criando…'
@@ -175,7 +183,7 @@ export default function LoginPage() {
               : 'Entrar'}
         </Button>
 
-        <p className="mt-5 text-xs leading-relaxed text-[#5b625f]">
+        <p className="mt-5 text-xs leading-relaxed text-slate-500">
           Login centralizado no servidor (SQLite). O mesmo utilizador funciona em Chrome, Edge ou Firefox nesta máquina.
           Sair não apaga notas nem cadastros.
           {precisaBootstrap ? ` O primeiro acesso cria a conta ${rotuloFuncao('ADMIN')}.` : null}

@@ -2,6 +2,7 @@ import https from 'node:https'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import tls from 'node:tls'
+import { mensagemErroCatch } from '@/lib/api-cliente'
 import { nomeAmbiente, type Ambiente } from '@/lib/ambiente'
 import { abrirCertificado } from './certificado'
 
@@ -158,8 +159,8 @@ export async function consultarBrasilApiCnpj(cnpj: string): Promise<{ ok: true; 
         fonte: 'brasilapi',
       },
     }
-  } catch {
-    return { ok: false, erro: 'Falha de rede ao consultar o CNPJ.' }
+  } catch (erro) {
+    return { ok: false, erro: mensagemErroCatch(erro, 'Não foi possível consultar o CNPJ.') }
   }
 }
 
@@ -191,8 +192,8 @@ export async function consultarViaCep(cep: string): Promise<{ ok: true; dados: P
         fonte: 'viacep',
       },
     }
-  } catch {
-    return { ok: false, erro: 'Falha de rede ao consultar o CEP.' }
+  } catch (erro) {
+    return { ok: false, erro: mensagemErroCatch(erro, 'Não foi possível consultar o CEP.') }
   }
 }
 

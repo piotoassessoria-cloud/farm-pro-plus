@@ -158,6 +158,34 @@ export const OBSERVACOES_FISCAIS_PADRAO: string[] = [
   'Operação sem incidência de IPI, por se tratar de produtor rural.',
 ]
 
+export const OBSERVACAO_TRANSFERENCIA_ATIVO =
+  'Transferência de bem do ativo imobilizado para outro estabelecimento do mesmo produtor rural. Operação não sujeita ao ICMS nos termos do art. 4º, inciso XIV, da Lei Complementar nº 87/96.'
+
+/** Frases padrão priorizadas pelo tipo/CFOP (e opcionalmente sugestão da IA). */
+export function observacoesPadraoPorContexto(opcoes: {
+  tipoNota?: string | null
+  cfop?: string | null
+  sugestaoIa?: string | null
+}): string[] {
+  const cfop = String(opcoes.cfop || '').replace(/\D/g, '')
+  const transferencia =
+    opcoes.tipoNota === 'transferencia' ||
+    ['1552', '5552', '5152', '6152', '5408', '6408'].includes(cfop)
+
+  const prioridade: string[] = []
+  const sugestao = String(opcoes.sugestaoIa || '').trim()
+  if (sugestao) prioridade.push(sugestao)
+  if (transferencia) prioridade.push(OBSERVACAO_TRANSFERENCIA_ATIVO)
+
+  const vistos = new Set(prioridade.map((f) => f.toLowerCase()))
+  for (const frase of OBSERVACOES_FISCAIS_PADRAO) {
+    if (vistos.has(frase.toLowerCase())) continue
+    prioridade.push(frase)
+    vistos.add(frase.toLowerCase())
+  }
+  return prioridade
+}
+
 export const TIPOS_NOTA_FISCAL = [
   { codigo: 'venda', descricao: 'Venda', operacao: 'saida' },
   { codigo: 'compra', descricao: 'Compra', operacao: 'entrada' },

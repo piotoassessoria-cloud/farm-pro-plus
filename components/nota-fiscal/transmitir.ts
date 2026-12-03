@@ -1,4 +1,5 @@
 import { ACERVO_CFOPS } from '@/lib/acervo-agricola'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDaEmissao, ambienteDe, nomeAmbiente, type Ambiente } from '@/lib/ambiente'
 import { lerContigencia, tpEmisDoModo } from '@/lib/contigencia'
 import {
@@ -8,15 +9,33 @@ import {
   lerNotasCache,
   substituirNotasCache,
 } from '@/lib/dados-locais'
-import { serieDoEmitente, sincronizarChaveAcesso } from '@/lib/nfe/chave'
+import {
+  documentoDaChaveAcesso,
+  documentoFiscalValido,
+  serieDoEmitente,
+  sincronizarChaveAcesso,
+} from '@/lib/nfe/chave'
 import { ieDaNota } from '@/lib/ie-emitente'
+import { montarInfAdProd } from '@/lib/nfe/inf-ad-prod'
 import { ncmFiscal } from '@/lib/nfe/ncm'
 import { mensagemRejeicaoSefaz } from '@/lib/nfe/rejeicoes'
+import { corrigirTotaisFiscaisNota, totaisFiscaisDiferem } from '@/lib/nfe/totais-fiscais'
 import type { RetornoConsultaProtocolo, RetornoSefaz } from '@/lib/nfe/tipos'
 import { carregarFunrural, textoFunrural, type FunruralConfig } from '@/lib/funrural'
 import { completarTransporte } from '@/lib/nfe/transporte'
 import { gravarManifestoContra } from '@/lib/notas-contra'
 import { lerItem } from '@/lib/sessao'
+import {
+  AVISO_POS_TRANSMISSAO_KEY,
+  AVISO_POS_TRANSMISSAO_KEY_LEGADO,
+  lerSessionComMigracao,
+} from '@/lib/farmpro-brand'
+import { avancarNumeracaoDuplicidadeApi, reservarNumeroNfeApi } from '@/lib/configuracoes-client'
+import {
+  ehDuplicidadeNfe,
+  MAX_TENTATIVAS_DUPLICIDADE_NFE,
+  mensagemDuplicidadeNfeEsgotada,
+} from '@/lib/nfe/duplicidade'
 import { carregarNaturezasApi, naturezasEmCache } from '@/lib/naturezas'
 import {
   CAD_CLIENTES_KEY,
@@ -74,7 +93,7 @@ export function aplicarRetorno(nota: NotaFiscalEmitida, retorno: RetornoSefaz, a
       cStat: retorno.cStat,
     }
   }
-  return {
+  return corrigirTotaisFiscaisNota({
     ...nota,
     status: 'AUTORIZADA',
     protocolo: retorno.protocolo,
@@ -83,7 +102,7 @@ export function aplicarRetorno(nota: NotaFiscalEmitida, retorno: RetornoSefaz, a
     cStat: retorno.cStat,
     ambiente,
     xmlAutorizado: retorno.xml,
-  }
+  })
 }
 
 export function prepararNota(nota: NotaFiscalEmitida): NotaFiscalEmitida {
@@ -95,14 +114,22 @@ export function prepararNota(nota: NotaFiscalEmitida): NotaFiscalEmitida {
   const propriedade = propriedades.find((item) => item.id === nota.propriedadeId)
   const localEmit = separarLocal(propriedade?.municipioUf || produtor?.endereco || '')
   const uf = produtor?.uf || localEmit.uf || 'PA'
-  const serie = serieDoEmitente(produtor?.documento || '', nota.serie)
+  const documento =
+    documentoFiscalValido(produtor?.documento) ||
+    documentoDaChaveAcesso(nota.chaveAcesso)
+  if (!documento) {
+    throw new Error(
+      'CPF/CNPJ do emitente incompleto para montar a chave de acesso. Abra Cadastros → Produtores e confira o documento do emitente selecionado.',
+    )
+  }
+  const serie = serieDoEmitente(documento, nota.serie)
   const chave = nota.status === 'AUTORIZADA' && nota.protocolo
     ? nota.chaveAcesso.replace(/\D/g, '')
     : sincronizarChaveAcesso({
         chaveAtual: nota.chaveAcesso,
         uf,
         data: nota.dataEmissao,
-        documento: produtor?.documento || '',
+        documento,
         serie,
         numero: nota.numeroNota,
         tpEmis,
@@ -117,11 +144,12 @@ export function prepararNota(nota: NotaFiscalEmitida): NotaFiscalEmitida {
   }
 }
 
-export const AVISO_POS_TRANSMISSAO_KEY = 'agronota:aviso-pos-transmissao'
+export { AVISO_POS_TRANSMISSAO_KEY }
 
 export function gravarAvisoPosTransmissao(texto: string) {
   try {
     sessionStorage.setItem(AVISO_POS_TRANSMISSAO_KEY, texto)
+    sessionStorage.removeItem(AVISO_POS_TRANSMISSAO_KEY_LEGADO)
   } catch {
     /* ignore */
   }
@@ -129,9 +157,13 @@ export function gravarAvisoPosTransmissao(texto: string) {
 
 export function consumirAvisoPosTransmissao(): string {
   try {
-    const texto = sessionStorage.getItem(AVISO_POS_TRANSMISSAO_KEY)
+    const texto = lerSessionComMigracao(
+      AVISO_POS_TRANSMISSAO_KEY,
+      AVISO_POS_TRANSMISSAO_KEY_LEGADO,
+    )
     if (!texto) return ''
     sessionStorage.removeItem(AVISO_POS_TRANSMISSAO_KEY)
+    sessionStorage.removeItem(AVISO_POS_TRANSMISSAO_KEY_LEGADO)
     return texto
   } catch {
     return ''
@@ -157,6 +189,20 @@ export function lerNotasEmitidas(): NotaFiscalEmitida[] {
   } catch {
     return []
   }
+}
+
+/** Alinha subtotal/total das notas ao vNF do XML (ou regra 629) e persiste se mudou. */
+export function sincronizarTotaisFiscaisNotas(notas?: NotaFiscalEmitida[]): NotaFiscalEmitida[] {
+  const origem = notas ?? lerNotasEmitidas()
+  if (!origem.length) return origem
+  let mudou = false
+  const corrigidas = origem.map((nota) => {
+    const proxima = corrigirTotaisFiscaisNota(nota)
+    if (totaisFiscaisDiferem(nota, proxima)) mudou = true
+    return proxima
+  })
+  if (mudou) substituirNotasEmitidas(corrigidas)
+  return corrigidas
 }
 
 export function substituirNotasEmitidas(notas: NotaFiscalEmitida[]) {
@@ -196,13 +242,37 @@ export async function consultarNota(nota: NotaFiscalEmitida): Promise<RetornoCon
         ambiente: ambienteDe(nota.ambiente),
       }),
     })
-    const retorno = (await resposta.json()) as RetornoConsultaProtocolo
+    let retorno: RetornoConsultaProtocolo
+    try {
+      retorno = (await resposta.json()) as RetornoConsultaProtocolo
+    } catch {
+      return {
+        autorizado: false,
+        cStat: '',
+        xMotivo: await mensagemErroResposta(resposta, 'A consulta não devolveu uma resposta da SEFAZ.'),
+      }
+    }
+    if (!resposta.ok) {
+      const motivo =
+        mensagemDePayload(retorno) ||
+        (await mensagemErroResposta(resposta, 'Não foi possível consultar a nota.'))
+      return { autorizado: false, cStat: String(retorno?.cStat || ''), xMotivo: motivo }
+    }
     if (!retorno || typeof retorno.xMotivo !== 'string') {
-      return { autorizado: false, cStat: '', xMotivo: 'A consulta não devolveu uma resposta da SEFAZ.' }
+      const motivo = mensagemDePayload(retorno)
+      return {
+        autorizado: false,
+        cStat: String((retorno as RetornoConsultaProtocolo | undefined)?.cStat || ''),
+        xMotivo: motivo || 'A consulta não devolveu uma resposta da SEFAZ.',
+      }
     }
     return retorno
-  } catch {
-    return { autorizado: false, cStat: '', xMotivo: 'Não foi possível falar com o serviço de consulta.' }
+  } catch (erro) {
+    return {
+      autorizado: false,
+      cStat: '',
+      xMotivo: mensagemErroCatch(erro, 'Não foi possível falar com o serviço de consulta.'),
+    }
   }
 }
 
@@ -229,13 +299,37 @@ export async function cancelarNota(nota: NotaFiscalEmitida, justificativa: strin
         ambiente: ambienteDe(nota.ambiente),
       }),
     })
-    const retorno = (await resposta.json()) as RetornoSefaz
+    let retorno: RetornoSefaz
+    try {
+      retorno = (await resposta.json()) as RetornoSefaz
+    } catch {
+      return {
+        autorizado: false,
+        cStat: '',
+        xMotivo: await mensagemErroResposta(resposta, 'O cancelamento não devolveu uma resposta da SEFAZ.'),
+      }
+    }
+    if (!resposta.ok) {
+      const motivo =
+        mensagemDePayload(retorno) ||
+        (await mensagemErroResposta(resposta, 'Não foi possível cancelar a nota.'))
+      return { autorizado: false, cStat: String(retorno?.cStat || ''), xMotivo: motivo }
+    }
     if (!retorno || typeof retorno.xMotivo !== 'string') {
-      return { autorizado: false, cStat: '', xMotivo: 'O cancelamento não devolveu uma resposta da SEFAZ.' }
+      const motivo = mensagemDePayload(retorno)
+      return {
+        autorizado: false,
+        cStat: String((retorno as RetornoSefaz | undefined)?.cStat || ''),
+        xMotivo: motivo || 'O cancelamento não devolveu uma resposta da SEFAZ.',
+      }
     }
     return retorno
-  } catch {
-    return { autorizado: false, cStat: '', xMotivo: 'Não foi possível falar com o serviço de cancelamento.' }
+  } catch (erro) {
+    return {
+      autorizado: false,
+      cStat: '',
+      xMotivo: mensagemErroCatch(erro, 'Não foi possível falar com o serviço de cancelamento.'),
+    }
   }
 }
 
@@ -259,28 +353,42 @@ export async function transmitirNota(nota: NotaFiscalEmitida): Promise<RetornoSe
   const funrural = await carregarFunrural().catch(() => null)
   const produtor = produtores.find((item) => item.id === nota.produtorId)
   const propriedade = propriedades.find((item) => item.id === nota.propriedadeId)
+  const propriedadeDestino = nota.destinoPropriedadeId
+    ? propriedades.find((item) => item.id === nota.destinoPropriedadeId)
+    : null
   const cliente = clientes.find((item) => item.id === nota.clienteId)
   const natureza = naturezas.find((item) => item.cfop === nota.naturezaId || item.id === nota.naturezaId)
+  const transferenciaEntreIes = Boolean(
+    propriedadeDestino && produtor && nota.tipoDocumento === 'transferencia',
+  )
 
   if (!produtor?.certificadoPfx || !produtor.certificadoSenha) {
     return { autorizado: false, cStat: '', xMotivo: 'Cadastre o certificado A1 e a senha do produtor em Produtores antes de emitir.' }
   }
-  if (!cliente) {
+  if (!cliente && !transferenciaEntreIes) {
     return { autorizado: false, cStat: '', xMotivo: 'O destinatário dessa nota não está no cadastro de clientes.' }
+  }
+  if (nota.tipoDocumento === 'transferencia' && !propriedadeDestino) {
+    return { autorizado: false, cStat: '', xMotivo: 'Informe a propriedade de destino da transferência.' }
   }
 
   const localEmit = separarLocal(propriedade?.municipioUf || produtor.endereco)
-  const localDest = separarLocal(cliente.municipioUf)
+  const localDestProp = propriedadeDestino ? separarLocal(propriedadeDestino.municipioUf || '') : null
+  const localDest = localDestProp || separarLocal(cliente?.municipioUf || '')
   const chave = nota.chaveAcesso.replace(/\D/g, '')
   const tpEmis = chave.slice(34, 35)
   const justCont = (nota.contingenciaJustificativa || lerContigencia().justificativa).replace(/\s+/g, ' ').trim()
+  const ieDestino =
+    (propriedadeDestino?.inscricaoEstadual || cliente?.inscricaoEstadual || '').replace(/\D/g, '') ||
+    cliente?.inscricaoEstadual ||
+    ''
   const pedido = {
     certificadoPfx: produtor.certificadoPfx,
     certificadoSenha: produtor.certificadoSenha,
     chave,
     natureza: nota.finalidade === 'complementar'
       ? 'Nota Complementar'
-      : ACERVO_CFOPS.find((item) => item.codigo === nota.naturezaId)?.descricao || natureza?.descricao || nota.naturezaId,
+      : rotuloNaturezaTransmitir(nota.naturezaId, natureza?.descricao),
     tipo: nota.tipo === 'entrada' ? 'entrada' as const : 'saida' as const,
     dhEmi: nota.dataEmissao,
     informacoes: informacoesComplementares(nota, funrural),
@@ -306,37 +414,46 @@ export async function transmitirNota(nota: NotaFiscalEmitida): Promise<RetornoSe
       telefone: produtor.telefone,
     },
     destinatario: {
-      nome: cliente.nome,
-      documento: cliente.documento,
-      inscricaoEstadual: cliente.inscricaoEstadual,
-      logradouro: cliente.endereco || 'ZONA RURAL',
-      numero: cliente.numero || 'SN',
-      bairro: cliente.bairro || 'ZONA RURAL',
-      municipio: cliente.municipio || localDest.municipio,
-      uf: cliente.uf || localDest.uf,
-      cep: cliente.cep || '',
-      telefone: cliente.telefone || '',
+      nome: transferenciaEntreIes ? produtor.nome : cliente!.nome,
+      documento: transferenciaEntreIes ? produtor.documento : cliente!.documento,
+      inscricaoEstadual: ieDestino,
+      logradouro: propriedadeDestino?.nome || cliente?.endereco || produtor.endereco || 'ZONA RURAL',
+      numero: cliente?.numero || produtor.numero || 'SN',
+      bairro: cliente?.bairro || produtor.bairro || 'ZONA RURAL',
+      municipio: cliente?.municipio || localDest.municipio || produtor.municipio || '',
+      uf: cliente?.uf || localDest.uf || produtor.uf || '',
+      cep: cliente?.cep || produtor.cep || '',
+      telefone: cliente?.telefone || produtor.telefone || '',
     },
-    produtos: nota.produtos.map((item, index) => ({
-      codigo: String(index + 1),
-      descricao: item.descricao,
-      ncm: ncmFiscal(item.descricao, item.ncm || ''),
-      cfop: item.cfop || nota.naturezaId,
-      unidade: item.unidade,
-      quantidade: item.quantidade,
-      valorUnitario: item.valorUnitario,
-      cst: item.cst || '41',
-      aliquotaIcms: item.aliquotaIcms,
-      reducaoIcms: item.reducaoIcms,
-      diferimentoIcms: item.diferimentoIcms,
-      icmsDesonerado: item.icmsDesonerado,
-      aliquotaFcp: item.aliquotaFcp,
-      baseStRetido: item.baseStRetido,
-      aliquotaSt: item.aliquotaSt,
-      icmsStRetido: item.icmsStRetido,
-      icmsSubstituto: item.icmsSubstituto,
-      classificacaoIbs: item.ibsCbs || '410014',
-    })),
+    produtos: nota.produtos.map((item, index) => {
+      const infAdProd = item.incluirDescricao
+        ? montarInfAdProd({
+            numeroSerie: item.numeroSerie,
+            descricaoAdicional: item.descricaoAdicional,
+          })
+        : ''
+      return {
+        codigo: String(index + 1),
+        descricao: item.descricao,
+        ncm: ncmFiscal(item.descricao, item.ncm || ''),
+        cfop: item.cfop || nota.naturezaId,
+        unidade: item.unidade,
+        quantidade: item.quantidade,
+        valorUnitario: item.valorUnitario,
+        cst: item.cst || '41',
+        aliquotaIcms: item.aliquotaIcms,
+        reducaoIcms: item.reducaoIcms,
+        diferimentoIcms: item.diferimentoIcms,
+        icmsDesonerado: item.icmsDesonerado,
+        aliquotaFcp: item.aliquotaFcp,
+        baseStRetido: item.baseStRetido,
+        aliquotaSt: item.aliquotaSt,
+        icmsStRetido: item.icmsStRetido,
+        icmsSubstituto: item.icmsSubstituto,
+        classificacaoIbs: item.ibsCbs || '410014',
+        infAdProd: infAdProd || undefined,
+      }
+    }),
   }
 
   try {
@@ -345,13 +462,127 @@ export async function transmitirNota(nota: NotaFiscalEmitida): Promise<RetornoSe
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(pedido),
     })
-    const retorno = (await resposta.json()) as RetornoSefaz
+    let retorno: RetornoSefaz & { erro?: string; ok?: boolean }
+    try {
+      retorno = (await resposta.json()) as RetornoSefaz & { erro?: string; ok?: boolean }
+    } catch {
+      return {
+        autorizado: false,
+        cStat: '',
+        xMotivo: await mensagemErroResposta(resposta, 'A transmissão não devolveu uma resposta da SEFAZ.'),
+      }
+    }
+    if (!resposta.ok) {
+      const motivo =
+        mensagemDePayload(retorno) ||
+        (await mensagemErroResposta(resposta, 'Falha na transmissão.'))
+      return { autorizado: false, cStat: String(retorno.cStat || ''), xMotivo: motivo }
+    }
     if (!retorno || typeof retorno.xMotivo !== 'string') {
-      return { autorizado: false, cStat: '', xMotivo: 'A transmissão não devolveu uma resposta da SEFAZ.' }
+      const motivo = mensagemDePayload(retorno)
+      return {
+        autorizado: false,
+        cStat: String(retorno?.cStat || ''),
+        xMotivo: motivo || 'A transmissão não devolveu uma resposta da SEFAZ.',
+      }
     }
     return retorno
-  } catch {
-    return { autorizado: false, cStat: '', xMotivo: 'Não foi possível falar com o serviço de transmissão.' }
+  } catch (erro) {
+    return {
+      autorizado: false,
+      cStat: '',
+      xMotivo: mensagemErroCatch(erro, 'Não foi possível falar com o serviço de transmissão.'),
+    }
+  }
+}
+
+/**
+ * Transmite NF-e com retry automático só para cStat 204/539 (máx. 3).
+ * Avança a numeração da conta ativa, regenera chave/XML e reenvia.
+ * Outras rejeições interrompem na hora com o motivo real da SEFAZ.
+ */
+export async function transmitirNotaComRetryDuplicidade(
+  notaInicial: NotaFiscalEmitida,
+  opcoes?: {
+    onTentativa?: (info: {
+      tentativa: number
+      numero: number
+      serie: number
+      cStat: string
+      xMotivo: string
+    }) => void
+  },
+): Promise<{ nota: NotaFiscalEmitida; retorno: RetornoSefaz }> {
+  let nota = prepararNota(notaInicial)
+  let tentativasDup = 0
+  let ultimoMotivo = ''
+
+  for (;;) {
+    const retorno = await transmitirNota(nota)
+    if (retorno.autorizado) {
+      return { nota: aplicarRetorno(nota, retorno), retorno }
+    }
+
+    if (!ehDuplicidadeNfe(retorno.cStat)) {
+      return { nota: aplicarRetorno(nota, retorno), retorno }
+    }
+
+    tentativasDup += 1
+    ultimoMotivo = retorno.xMotivo || ultimoMotivo
+    const serieUsada = Number(nota.serie) || 1
+    const numeroUsado = Number(nota.numeroNota) || 0
+
+    opcoes?.onTentativa?.({
+      tentativa: tentativasDup,
+      numero: numeroUsado,
+      serie: serieUsada,
+      cStat: String(retorno.cStat || ''),
+      xMotivo: String(retorno.xMotivo || ''),
+    })
+
+    try {
+      await avancarNumeracaoDuplicidadeApi({
+        tipo: 'nfe',
+        serie: serieUsada,
+        numero: numeroUsado,
+      })
+    } catch (erro) {
+      const detalhe = erro instanceof Error ? erro.message : 'Falha ao avançar numeração.'
+      return {
+        nota: aplicarRetorno(nota, {
+          ...retorno,
+          xMotivo: `${retorno.cStat || '204'} ${retorno.xMotivo || 'Duplicidade'}. ${detalhe}`,
+        }),
+        retorno: {
+          ...retorno,
+          xMotivo: `${retorno.cStat || '204'} ${retorno.xMotivo || 'Duplicidade'}. ${detalhe}`,
+        },
+      }
+    }
+
+    if (tentativasDup >= MAX_TENTATIVAS_DUPLICIDADE_NFE) {
+      const esgotado = mensagemDuplicidadeNfeEsgotada(serieUsada, numeroUsado, ultimoMotivo)
+      const rejeicao: RetornoSefaz = {
+        autorizado: false,
+        cStat: String(retorno.cStat || '204'),
+        xMotivo: esgotado,
+      }
+      return { nota: aplicarRetorno(nota, rejeicao), retorno: rejeicao }
+    }
+
+    const reservado = await reservarNumeroNfeApi(serieUsada)
+    nota = prepararNota({
+      ...nota,
+      numeroNota: reservado.numero,
+      serie: reservado.serie,
+      chaveAcesso: '',
+      status: nota.status === 'AUTORIZADA' ? 'RASCUNHO' : nota.status,
+      protocolo: undefined,
+      xmlAutorizado: undefined,
+      cStat: undefined,
+      motivoSefaz: undefined,
+    })
+    gravarNota(nota)
   }
 }
 
@@ -375,6 +606,15 @@ function camposTransporte(nota: NotaFiscalEmitida) {
     pesoBruto: t.pesoBruto,
     pesoLiquido: t.pesoLiquido,
   }
+}
+
+function rotuloNaturezaTransmitir(naturezaId: string, descricaoCadastro?: string | null) {
+  const codigo = String(naturezaId || '').replace(/\D/g, '').slice(0, 4)
+  const doAcervo = ACERVO_CFOPS.find((item) => item.codigo === codigo || item.codigo === naturezaId)
+  if (doAcervo?.descricao) return doAcervo.descricao
+  const desc = String(descricaoCadastro || '').trim()
+  if (desc && desc !== codigo && desc !== naturezaId) return desc
+  return desc || naturezaId
 }
 
 function informacoesComplementares(nota: NotaFiscalEmitida, funrural: FunruralConfig | null): string {

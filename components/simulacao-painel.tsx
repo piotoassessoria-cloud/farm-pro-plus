@@ -15,6 +15,7 @@ import {
 import type { NotaFiscalEmitida } from '@/components/nota-fiscal/types'
 import type { LancamentoDto } from '@/lib/financeiro'
 import { ehFreteProprioFazenda, type ReceitaFreteDto } from '@/lib/transportes'
+import { mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 export function SimulacaoPainel() {
   const [notas, setNotas] = useState<NotaFiscalEmitida[]>([])
@@ -35,8 +36,8 @@ export function SimulacaoPainel() {
           fetch('/api/financeiro', { cache: 'no-store' }),
           fetch('/api/transportes/receitas', { cache: 'no-store' }),
         ])
-        if (!resNotas.ok) throw new Error('Falha ao carregar notas.')
-        if (!resFin.ok) throw new Error('Falha ao carregar financeiro.')
+        if (!resNotas.ok) throw new Error(await mensagemErroResposta(resNotas, 'Falha ao carregar notas.'))
+        if (!resFin.ok) throw new Error(await mensagemErroResposta(resFin, 'Falha ao carregar financeiro.'))
         const listaNotas = (await resNotas.json()) as NotaFiscalEmitida[]
         const finJson = (await resFin.json()) as { lancamentos?: LancamentoDto[] }
         const fretesJson = resFretes.ok
@@ -57,7 +58,7 @@ export function SimulacaoPainel() {
         setAno(String(new Date().getFullYear()))
       } catch (error) {
         if (!cancel) {
-          setErro(error instanceof Error ? error.message : 'Falha ao carregar simulação.')
+          setErro(mensagemErroCatch(error, 'Falha ao carregar simulação.'))
           setAno(String(new Date().getFullYear()))
         }
       } finally {
@@ -123,7 +124,7 @@ export function SimulacaoPainel() {
           <select
             value={ano}
             onChange={(event) => setAno(event.target.value)}
-            className="h-11 appearance-none rounded-lg border border-input bg-card pr-10 pl-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-11 appearance-none rounded-lg border border-input bg-card pr-10 pl-3 text-sm outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-600/20"
           >
             {anos.map((item) => (
               <option key={item} value={item}>
@@ -139,21 +140,37 @@ export function SimulacaoPainel() {
       </div>
 
       <dl className="grid gap-3 md:grid-cols-2">
-        <div className={`rounded-xl px-4 py-3 ${livroMenor ? 'bg-[#e8f6ec]' : 'bg-[#f4f5f4]'}`}>
+        <div
+          className={`rounded-xl border px-4 py-3 ${
+            livroMenor
+              ? 'border-amber-200 bg-amber-50'
+              : 'border-slate-200 bg-slate-50'
+          }`}
+        >
           <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Livro caixa (atividade rural)
           </dt>
-          <dd className="mt-1 text-2xl font-black">{formatBRL(apuracao.resultadoLivro)}</dd>
+          <dd className="mt-1 text-2xl font-black text-[#0F2537]">
+            {formatBRL(apuracao.resultadoLivro)}
+          </dd>
           <p className="mt-1 text-sm text-muted-foreground">
             {formatBRL(apuracao.receita)} de receita menos {formatBRL(apuracao.despesa)} de despesa.
             Só entra o que foi pago/recebido no ano. Frota comercial isolada abaixo.
           </p>
         </div>
-        <div className={`rounded-xl px-4 py-3 ${livroMenor ? 'bg-[#f4f5f4]' : 'bg-[#e8f6ec]'}`}>
+        <div
+          className={`rounded-xl border px-4 py-3 ${
+            livroMenor
+              ? 'border-slate-200 bg-slate-50'
+              : 'border-amber-200 bg-amber-50'
+          }`}
+        >
           <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             20% da receita bruta
           </dt>
-          <dd className="mt-1 text-2xl font-black">{formatBRL(apuracao.resultadoPresumido)}</dd>
+          <dd className="mt-1 text-2xl font-black text-[#0F2537]">
+            {formatBRL(apuracao.resultadoPresumido)}
+          </dd>
           <p className="mt-1 text-sm text-muted-foreground">
             A Receita Federal admite apurar o resultado por 20% da receita bruta. O livro caixa
             continua obrigatório quando a receita passa do limite.
@@ -229,7 +246,11 @@ export function SimulacaoPainel() {
 function Aviso({ ativo, texto }: { ativo: boolean; texto: string }) {
   return (
     <li
-      className={`rounded-lg px-3 py-2 ${ativo ? 'bg-[#fff6e8] text-[#8a5a00]' : 'bg-[#f4f5f4] text-muted-foreground'}`}
+      className={`rounded-lg border px-3 py-2 ${
+        ativo
+          ? 'border-amber-200 bg-amber-50 text-amber-900'
+          : 'border-slate-200 bg-slate-50 text-muted-foreground'
+      }`}
     >
       {texto}
     </li>

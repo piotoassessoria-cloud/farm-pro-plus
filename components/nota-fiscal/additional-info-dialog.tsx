@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
-import { Pencil, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Loader2, Pencil, Plus, Sparkles } from 'lucide-react'
+import { useConsultorFiscalOpcional } from '@/components/consultor-fiscal/consultor-fiscal-context'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,7 +17,13 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { MEIOS_PAGAMENTO, MODALIDADES_FRETE, OBSERVACOES_FISCAIS_PADRAO, opcoesAcervo } from '@/lib/acervo-agricola'
+import {
+  MEIOS_PAGAMENTO,
+  MODALIDADES_FRETE,
+  observacoesPadraoPorContexto,
+  opcoesAcervo,
+} from '@/lib/acervo-agricola'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { textoFunrural } from '@/lib/funrural'
 import { FieldSelect } from './field-select'
 import { formatCurrency, type Option } from './types'
@@ -36,33 +43,113 @@ export type TransporteNota = {
   pagamento: string
 }
 
-
 const condicoesPagamento: Option[] = [
   { value: 'avista', label: 'À vista' },
   { value: 'aprazo', label: 'A prazo' },
 ]
 
+function anexarFrase(atual: string, frase: string) {
+  const base = String(atual || '').trim()
+  const nova = String(frase || '').trim()
+  if (!nova) return base
+  if (base.includes(nova)) return base
+  return `${base}${base ? '\n\n' : ''}${nova}`.trim()
+}
+
 export function AdditionalInfoDialog({
   totalNota,
   value,
   onChange,
+  tipoNota,
+  cfop,
 }: {
   totalNota: number
   value: TransporteNota
   onChange: (info: TransporteNota) => void
+  tipoNota?: string | null
+  cfop?: string | null
 }) {
+  const consultor = useConsultorFiscalOpcional()
   const [saida, setSaida] = useState(false)
   const [frasesAbertas, setFrasesAbertas] = useState(false)
   const [condicao, setCondicao] = useState<string | null>('avista')
+  const [sugerindoIa, setSugerindoIa] = useState(false)
+  const [avisoIa, setAvisoIa] = useState('')
+
+  const sugestaoFunrural = useMemo(() => textoFunrural(totalNota), [totalNota])
+  const frases = useMemo(
+    () =>
+      observacoesPadraoPorContexto({
+        tipoNota,
+        cfop,
+        sugestaoIa: consultor?.ultimaSugestaoObs,
+      }),
+    [tipoNota, cfop, consultor?.ultimaSugestaoObs],
+  )
 
   function atualizar(patch: Partial<TransporteNota>) {
     const proximo = { ...value, ...patch }
-    // Sem ocorrência de transporte: limpa placa/UF para não gerar <transporta>/<veicTransp>
     if (proximo.frete === '9') {
       proximo.placa = ''
       proximo.ufPlaca = ''
     }
     onChange(proximo)
+  }
+
+  function inserirFrase(frase: string) {
+    atualizar({ complementares: anexarFrase(value.complementares, frase) })
+    setFrasesAbertas(false)
+  }
+
+  async function sugerirObsComIa() {
+    setSugerindoIa(true)
+    setAvisoIa('')
+    try {
+      const res = await fetch('/api/ia/fiscal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mensagem:
+            'Sugira apenas o texto padrão de Informações Complementares para esta NF-e de produtor rural. Responda em JSON.',
+          contextoTela: {
+            modulo: 'NFE',
+            naturezaOperacao: cfop || undefined,
+            tipoNota: tipoNota || undefined,
+            valorTotal: totalNota,
+          },
+          modo: 'sugerir_nfe',
+        }),
+      })
+      const json = (await res.json()) as {
+        ok?: boolean
+        erro?: string
+        sugestao?: { observacoes?: string; explicacao?: string } | null
+        texto?: string
+      }
+      if (!res.ok || !json.ok) {
+        const msg =
+          mensagemDePayload(json) ||
+          (await mensagemErroResposta(res, 'Não foi possível obter a sugestão da IA.'))
+        setAvisoIa(msg)
+        return
+      }
+      const obs =
+        json.sugestao?.observacoes?.trim() ||
+        json.sugestao?.explicacao?.trim() ||
+        json.texto?.trim() ||
+        ''
+      if (!obs) {
+        setAvisoIa('A IA não retornou texto de observação.')
+        return
+      }
+      consultor?.definirSugestaoObs(obs)
+      inserirFrase(obs)
+      setAvisoIa('Sugestão da IA inserida nas informações complementares.')
+    } catch (erro) {
+      setAvisoIa(mensagemErroCatch(erro, 'Não foi possível consultar a IA.'))
+    } finally {
+      setSugerindoIa(false)
+    }
   }
 
   const semOcorrencia = value.frete === '9'
@@ -92,28 +179,39 @@ export function AdditionalInfoDialog({
           </TabsList>
 
           <TabsContent value="complementares" className="flex flex-col gap-3 border-t border-[#f0f2f1] pt-4">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <Label htmlFor="info-complementares">Informações complementares</Label>
-              <button type="button" className="text-sm font-bold text-[#1a8f40] hover:underline" onClick={() => setFrasesAbertas((atual) => !atual)}>
-                Inserir frase padrão
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 text-sm font-bold text-[#1a8f40] hover:underline"
+                  onClick={() => void sugerirObsComIa()}
+                  disabled={sugerindoIa}
+                >
+                  {sugerindoIa ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                  Inserir frase padrão conforme sugestão IA
+                </button>
+                <button
+                  type="button"
+                  className="text-sm font-bold text-[#1a8f40] hover:underline"
+                  onClick={() => setFrasesAbertas((atual) => !atual)}
+                >
+                  Inserir frase padrão
+                </button>
+              </div>
             </div>
             {frasesAbertas && (
-              <ul className="max-h-40 overflow-auto rounded-lg border border-[#e4e6e4]">
-                {OBSERVACOES_FISCAIS_PADRAO.map((frase) => (
-                  <li key={frase}>
+              <ul className="max-h-48 overflow-auto rounded-lg border border-[#e4e6e4]">
+                {frases.map((frase, index) => (
+                  <li key={`${index}-${frase.slice(0, 24)}`}>
                     <button
                       type="button"
                       className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f4f5f4]"
-                      onClick={() => {
-                        atualizar({
-                          complementares: value.complementares.includes(frase)
-                            ? value.complementares
-                            : `${value.complementares}${value.complementares.trim() ? ' ' : ''}${frase}`.trim(),
-                        })
-                        setFrasesAbertas(false)
-                      }}
+                      onClick={() => inserirFrase(frase)}
                     >
+                      {index === 0 && consultor?.ultimaSugestaoObs === frase ? (
+                        <span className="mb-1 block text-[11px] font-bold text-[#1a8f40]">Sugestão IA</span>
+                      ) : null}
                       {frase}
                     </button>
                   </li>
@@ -129,10 +227,18 @@ export function AdditionalInfoDialog({
             />
             <div className="flex gap-3 rounded-lg bg-[#f4f5f4] px-3 py-3 text-sm text-[#3c4240]">
               <Pencil className="mt-0.5 size-4 shrink-0" />
-              <p>
-                {textoFunrural(totalNota)}
-              </p>
+              <div className="min-w-0 flex-1">
+                <p>{sugestaoFunrural}</p>
+                <button
+                  type="button"
+                  className="mt-2 text-xs font-bold text-[#1a8f40] hover:underline"
+                  onClick={() => inserirFrase(sugestaoFunrural)}
+                >
+                  Inserir esta sugestão (Funrural/Senar)
+                </button>
+              </div>
             </div>
+            {avisoIa ? <p className="text-xs font-semibold text-[#1a8f40]">{avisoIa}</p> : null}
             <label className="flex items-center gap-3 text-sm font-semibold">
               <button type="button" role="switch" aria-checked={saida} onClick={() => setSaida((atual) => !atual)} className={`relative h-6 w-11 rounded-full ${saida ? 'bg-primary' : 'bg-[#d7dbd8]'}`}>
                 <span className={`absolute top-0.5 size-5 rounded-full bg-white ${saida ? 'left-5' : 'left-0.5'}`} />

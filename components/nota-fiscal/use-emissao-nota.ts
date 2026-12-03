@@ -6,8 +6,11 @@ import { naturezasRecomendadas, TIPOS_NOTA_FISCAL, TIPOS_OPERACAO, type CfopAcer
 import { carregarConfiguracoes } from '@/lib/configuracoes-client'
 import { carregarNaturezasApi } from '@/lib/naturezas'
 import { lerContigencia, tpEmisDoModo } from '@/lib/contigencia'
+import { alinharCadastroCache } from '@/lib/dados-locais'
 import { montarChaveAcesso, type DanfeParte } from '@/lib/danfe-pdf'
+import { documentoFiscalValido, serieDoEmitente } from '@/lib/nfe/chave'
 import { cfopDevolucao, operacaoDevolucao } from '@/lib/nfe/devolucao'
+import { totalItemFiscal } from '@/lib/nfe/valores-comerciais'
 import { completarTransporte } from '@/lib/nfe/transporte'
 import { lerNotaContraPorChaveApi } from '@/lib/notas-contra'
 import { lerDadosXmlNfe } from '@/lib/nfe/xml-nfe-leitura'
@@ -15,7 +18,14 @@ import { digitosIe, opcoesIeNota } from '@/lib/ie-emitente'
 import { reservarNumeroNfe } from '@/lib/numeracao'
 import { dispararEmailAutomaticoPosAutorizacao } from './email-automatico-pos-autorizacao'
 import { pdfDaNota } from './pdf-da-nota'
-import { aplicarRetorno, gravarAvisoPosTransmissao, gravarNota, lerNotasEmitidas, mensagemSefaz, prepararNota, transmitirNota } from './transmitir'
+import {
+  gravarAvisoPosTransmissao,
+  gravarNota,
+  lerNotasEmitidas,
+  mensagemSefaz,
+  prepararNota,
+  transmitirNotaComRetryDuplicidade,
+} from './transmitir'
 import type { TransporteNota } from './additional-info-dialog'
 import {
   CAD_CLIENTES_KEY,
@@ -121,11 +131,18 @@ export function useEmissaoNota() {
           cliRes.json().catch(() => []),
         ])
         if (!vivo) return
-        const props = listaDeApi<PropriedadeCadastro>(propsJson)
-          .filter((item) => item?.id && item.ativo !== false)
+        const propsTodos = listaDeApi<PropriedadeCadastro>(propsJson).filter((item) => item?.id)
+        const prodsTodos = listaDeApi<ProdutorCadastro>(prodJson).filter((item) => item?.id)
+        const clisTodos = listaDeApi<ClienteCadastro>(cliJson).filter((item) => item?.id)
+        // Mantém loadCadastro/prepararNota alinhados ao GET (sem PUT filtrado).
+        if (propsTodos.length) alinharCadastroCache(CAD_PROPRIEDADES_KEY, propsTodos)
+        if (prodsTodos.length) alinharCadastroCache(CAD_PRODUTORES_KEY, prodsTodos)
+        if (clisTodos.length) alinharCadastroCache(CAD_CLIENTES_KEY, clisTodos)
+        const props = propsTodos
+          .filter((item) => item.ativo !== false)
           .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' }))
-        const prods = listaDeApi<ProdutorCadastro>(prodJson).filter((item) => item?.id && item.ativo !== false)
-        const clis = listaDeApi<ClienteCadastro>(cliJson).filter((item) => item?.id && item.ativo !== false)
+        const prods = prodsTodos.filter((item) => item.ativo !== false)
+        const clis = clisTodos.filter((item) => item.ativo !== false)
         setCadPropriedades(props)
         setOpcoesPropriedades(propriedadesParaOpcoes(props))
         if (prods.length) {
@@ -141,12 +158,12 @@ export function useEmissaoNota() {
       }
     }
     void carregarCadastrosDaConta()
-    window.addEventListener('agronota:notas-atualizadas', carregarCadastrosDaConta)
-    window.addEventListener('agronota:conta-ativa', carregarCadastrosDaConta)
+    window.addEventListener('farmpro:notas-atualizadas', carregarCadastrosDaConta)
+    window.addEventListener('farmpro:conta-ativa', carregarCadastrosDaConta)
     return () => {
       vivo = false
-      window.removeEventListener('agronota:notas-atualizadas', carregarCadastrosDaConta)
-      window.removeEventListener('agronota:conta-ativa', carregarCadastrosDaConta)
+      window.removeEventListener('farmpro:notas-atualizadas', carregarCadastrosDaConta)
+      window.removeEventListener('farmpro:conta-ativa', carregarCadastrosDaConta)
     }
   }, [])
 
@@ -453,6 +470,24 @@ export function useEmissaoNota() {
     })
   }, [produtor, propriedade, cadProdutores, cadPropriedades])
 
+  // Transferência: destinatário = próprio emitente na IE de destino.
+  useEffect(() => {
+    if (tipoNota !== 'transferencia' || !destinoPropriedade || !produtor) return
+    const emitente = cadProdutores.find((item) => item.id === produtor)
+    const destino = cadPropriedades.find((item) => item.id === destinoPropriedade)
+    if (!emitente || !destino) return
+    const clienteId = garantirDestinatarioTransferencia({
+      produtor: emitente,
+      destino,
+      clientes: cadClientes,
+    })
+    if (cliente === clienteId) return
+    const atualizados = loadCadastro<ClienteCadastro>(CAD_CLIENTES_KEY, clientesIniciais)
+    setCadClientes(atualizados)
+    setOpcoesClientes(clientesParaOpcoes(atualizados))
+    setCliente(clienteId)
+  }, [tipoNota, destinoPropriedade, produtor, cadProdutores, cadPropriedades, cadClientes, cliente])
+
   function aplicarClone(origem: NotaFiscalEmitida | null) {
     if (!origem) {
       setAviso({ tipo: 'erro', texto: 'Não encontrei a nota para clonar.' })
@@ -512,7 +547,7 @@ export function useEmissaoNota() {
     setAviso(null)
   }
 
-  const subtotal = produtos.reduce((acc, item) => acc + item.quantidade * item.valorUnitario, 0)
+  const subtotal = produtos.reduce((acc, item) => acc + totalItemFiscal(item.quantidade, item.valorUnitario), 0)
   const descontoAplicado = Math.min(desconto, subtotal)
   const total = subtotal - descontoAplicado
   const canSubmit = Boolean(propriedade && produtor && operacao && natureza && cliente && (tipoNota !== 'transferencia' || destinoPropriedade)) && produtos.length > 0 && !isSubmitting
@@ -581,8 +616,25 @@ export function useEmissaoNota() {
 
   async function criarNota(status: StatusNota): Promise<NotaFiscalEmitida> {
     const emitente = parteEmitente()
+    const documentoEmitente = documentoFiscalValido(emitente.documento)
+    if (!documentoEmitente) {
+      throw new Error(
+        'CPF/CNPJ do emitente incompleto. Abra Cadastros → Produtores e confira o documento do emitente selecionado.',
+      )
+    }
+    // prepararNota lê loadCadastro; alinha o emitente do formulário para não perder o CPF/CNPJ.
+    if (pessoaEmitente && produtor) {
+      const cache = loadCadastro<ProdutorCadastro>(CAD_PRODUTORES_KEY, produtoresIniciais)
+      const idx = cache.findIndex((item) => item.id === produtor)
+      const alinhado = { ...pessoaEmitente, documento: documentoEmitente }
+      alinharCadastroCache(
+        CAD_PRODUTORES_KEY,
+        idx >= 0 ? cache.map((item, i) => (i === idx ? { ...item, ...alinhado } : item)) : [...cache, alinhado],
+      )
+    }
     const agora = new Date()
-    const reservado = notaBase ? null : await reservarNumeroNfe(emitente.documento)
+    const seriePreferida = serieDoEmitente(documentoEmitente)
+    const reservado = notaBase ? null : await reservarNumeroNfe(documentoEmitente, seriePreferida)
     const numeroNota = notaBase?.numeroNota ?? reservado!.numero
     const serie = notaBase?.serie ?? reservado!.serie
     const dataEmissao = notaBase?.dataEmissao ?? agora.toISOString()
@@ -598,7 +650,7 @@ export function useEmissaoNota() {
       chaveAcesso: notaBase?.chaveAcesso ?? montarChaveAcesso({
         uf: emitente.uf || 'PA',
         data: new Date(dataEmissao),
-        documento: emitente.documento,
+        documento: documentoEmitente,
         serie,
         numero: numeroNota,
         codigo: String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0'),
@@ -667,10 +719,9 @@ export function useEmissaoNota() {
         return
       }
 
-      const retorno = await transmitirNota(novaNota)
-      const atualizada = aplicarRetorno(novaNota, retorno)
+      const { nota: atualizada, retorno } = await transmitirNotaComRetryDuplicidade(novaNota)
       gravarNota(atualizada)
-      let texto = mensagemSefaz(novaNota.numeroNota, retorno, atualizada.ambiente ?? 'homologacao')
+      let texto = mensagemSefaz(atualizada.numeroNota, retorno, atualizada.ambiente ?? 'homologacao')
       if (retorno.autorizado && atualizada.ambiente === 'producao') {
         const email = await dispararEmailAutomaticoPosAutorizacao(atualizada)
         if (email.enviado) texto += ` E-mail enviado para ${email.destino?.join(', ')}.`
@@ -682,6 +733,11 @@ export function useEmissaoNota() {
         return
       }
       setAviso({ tipo: 'erro', texto })
+    } catch (falha) {
+      setAviso({
+        tipo: 'erro',
+        texto: falha instanceof Error ? falha.message : 'Não foi possível salvar a nota.',
+      })
     } finally {
       setIsSubmitting(false)
     }
@@ -691,26 +747,30 @@ export function useEmissaoNota() {
     if (!preview) return
     setEmitindo(true)
     setErroEmissao(null)
-    const nota = prepararNota(preview.nota)
-    const retorno = await transmitirNota(nota)
-    const atualizada = aplicarRetorno(nota, retorno)
-    gravarNota(atualizada)
-    setEmitindo(false)
-    if (!retorno.autorizado) {
-      setErroEmissao(mensagemSefaz(preview.nota.numeroNota, retorno, atualizada.ambiente ?? 'homologacao'))
-      return
+    try {
+      const { nota: atualizada, retorno } = await transmitirNotaComRetryDuplicidade(preview.nota)
+      gravarNota(atualizada)
+      if (!retorno.autorizado) {
+        setErroEmissao(
+          mensagemSefaz(atualizada.numeroNota, retorno, atualizada.ambiente ?? 'homologacao'),
+        )
+        return
+      }
+      let texto = mensagemSefaz(atualizada.numeroNota, retorno, atualizada.ambiente ?? 'homologacao')
+      if (atualizada.ambiente === 'producao') {
+        const email = await dispararEmailAutomaticoPosAutorizacao(atualizada)
+        if (email.enviado) texto += ` E-mail enviado para ${email.destino?.join(', ')}.`
+        else if (email.aviso) texto += ` ${email.aviso}`
+      }
+      if (preview.url) URL.revokeObjectURL(preview.url)
+      setPreview(null)
+      gravarAvisoPosTransmissao(texto)
+      router.push('/')
+    } catch (falha) {
+      setErroEmissao(falha instanceof Error ? falha.message : 'Não foi possível transmitir a nota.')
+    } finally {
+      setEmitindo(false)
     }
-    const numero = preview.nota.numeroNota
-    let texto = mensagemSefaz(numero, retorno, atualizada.ambiente ?? 'homologacao')
-    if (atualizada.ambiente === 'producao') {
-      const email = await dispararEmailAutomaticoPosAutorizacao(atualizada)
-      if (email.enviado) texto += ` E-mail enviado para ${email.destino?.join(', ')}.`
-      else if (email.aviso) texto += ` ${email.aviso}`
-    }
-    if (preview.url) URL.revokeObjectURL(preview.url)
-    setPreview(null)
-    gravarAvisoPosTransmissao(texto)
-    router.push('/')
   }
 
   function onClienteCriado(novo: ClienteCadastro) {
@@ -732,7 +792,8 @@ export function useEmissaoNota() {
     transferenciaAberta, setTransferenciaAberta,
     cliente, setCliente,
     opcoesPropriedades, opcoesProdutores, opcoesClientes, opcoesNaturezas, setOpcoesNaturezas,
-    cadPropriedades, cadProdutores, cadClientes,
+    cadPropriedades, cadProdutores, cadClientes, setCadClientes,
+    setOpcoesClientes,
     produtos, setProdutos,
     desconto, setDesconto,
     transporteNota, setTransporteNota,
@@ -775,13 +836,57 @@ function cfopEntradaCompra(cfopOriginal: string, mesmaUf: boolean): string {
   return mesmaUf ? '1102' : '2102'
 }
 
+function digitosDoc(valor: string) {
+  return String(valor || '').replace(/\D/g, '')
+}
+
 function garantirClienteDoEmitente(
   clientes: ClienteCadastro[],
-  dados: { nome: string; documento: string; inscricaoEstadual: string; municipioUf: string; endereco: string },
+  dados: {
+    nome: string
+    documento: string
+    inscricaoEstadual: string
+    municipioUf: string
+    endereco: string
+    municipio?: string
+    uf?: string
+    bairro?: string
+    cep?: string
+    telefone?: string
+  },
 ): string {
-  const documento = dados.documento.replace(/\D/g, '')
-  const existente = clientes.find((item) => item.documento.replace(/\D/g, '') === documento)
-  if (existente) return existente.id
+  const documento = digitosDoc(dados.documento)
+  const ie = digitosIe(dados.inscricaoEstadual)
+  const existente =
+    clientes.find(
+      (item) => digitosDoc(item.documento) === documento && digitosIe(item.inscricaoEstadual) === ie && ie.length >= 2,
+    ) ||
+    (ie.length < 2
+      ? clientes.find((item) => digitosDoc(item.documento) === documento)
+      : undefined)
+
+  if (existente) {
+    const atualizado: ClienteCadastro = {
+      ...existente,
+      nome: dados.nome || existente.nome,
+      inscricaoEstadual: dados.inscricaoEstadual || existente.inscricaoEstadual,
+      municipioUf: dados.municipioUf || existente.municipioUf,
+      endereco: dados.endereco || existente.endereco,
+      municipio: dados.municipio || existente.municipio,
+      uf: dados.uf || existente.uf,
+      bairro: dados.bairro || existente.bairro,
+      cep: dados.cep || existente.cep,
+      telefone: dados.telefone || existente.telefone,
+      indicadorIe: ie.length >= 2 ? '1' : existente.indicadorIe || '9',
+      ativo: true,
+    }
+    saveCadastro(
+      CAD_CLIENTES_KEY,
+      clientes.map((item) => (item.id === existente.id ? atualizado : item)),
+    )
+    return existente.id
+  }
+
   const novo: ClienteCadastro = {
     id: crypto.randomUUID(),
     nome: dados.nome || 'Emitente da nota',
@@ -789,10 +894,37 @@ function garantirClienteDoEmitente(
     inscricaoEstadual: dados.inscricaoEstadual || 'ISENTO',
     municipioUf: dados.municipioUf || 'Não informado',
     endereco: dados.endereco || 'Não informado',
+    municipio: dados.municipio,
+    uf: dados.uf,
+    bairro: dados.bairro || 'ZONA RURAL',
+    cep: dados.cep,
+    telefone: dados.telefone,
     email: '',
-    indicadorIe: dados.inscricaoEstadual && dados.inscricaoEstadual !== 'ISENTO' ? '1' : '9',
+    indicadorIe: ie.length >= 2 ? '1' : '9',
     ativo: true,
   }
   saveCadastro(CAD_CLIENTES_KEY, [novo, ...clientes])
   return novo.id
+}
+
+/** Destinatário = próprio emitente em outra propriedade (transferência entre IEs). */
+export function garantirDestinatarioTransferencia(opcoes: {
+  produtor: ProdutorCadastro
+  destino: PropriedadeCadastro
+  clientes: ClienteCadastro[]
+}): string {
+  const local = separarLocal(opcoes.destino.municipioUf || '')
+  const ie = digitosIe(opcoes.destino.inscricaoEstadual)
+  return garantirClienteDoEmitente(opcoes.clientes, {
+    nome: opcoes.produtor.nome,
+    documento: opcoes.produtor.documento,
+    inscricaoEstadual: ie || opcoes.destino.inscricaoEstadual || '',
+    municipioUf: opcoes.destino.municipioUf || [opcoes.produtor.municipio, opcoes.produtor.uf].filter(Boolean).join('/'),
+    endereco: opcoes.destino.nome || opcoes.produtor.endereco || 'ZONA RURAL',
+    municipio: local.municipio || opcoes.produtor.municipio,
+    uf: local.uf || opcoes.produtor.uf,
+    bairro: opcoes.produtor.bairro || 'ZONA RURAL',
+    cep: opcoes.produtor.cep,
+    telefone: opcoes.produtor.telefone,
+  })
 }

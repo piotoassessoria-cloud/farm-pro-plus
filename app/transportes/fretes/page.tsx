@@ -20,9 +20,11 @@ import {
 } from '@/components/cadastro-ui'
 import { MotoristaRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
 import { SelectComMais } from '@/components/select-com-mais'
-import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
+import { ArquivoLocalMultiField } from '@/components/transportes/arquivo-local'
+import { InputDataBR } from '@/components/padrao'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import {
   STATUS_VIAGEM,
   TIPOS_OPERACAO_FRETE,
@@ -47,10 +49,13 @@ const formVazio = {
   produto: 'Soja',
   nf: '',
   nfComplementar: '',
-  comprovanteCfArquivo: '',
-  cteArquivo: '',
-  romaneioArquivo: '',
-  reciboArquivo: '',
+  comprovantesArquivo: [] as string[],
+  comprovanteCfArquivo: [] as string[],
+  nfArquivo: [] as string[],
+  cteArquivo: [] as string[],
+  mdfeArquivo: [] as string[],
+  romaneioArquivo: [] as string[],
+  reciboArquivo: [] as string[],
   qtdKg: '',
   valorSaca: '',
   freteTotal: '',
@@ -97,7 +102,7 @@ export default function TransportesFretesPage() {
         fetch('/api/plantio/safras', { cache: 'no-store' }),
         fetch('/api/transportes/dashboard', { cache: 'no-store' }),
       ])
-      if (!resR.ok) throw new Error('Não foi possível carregar fretes.')
+      if (!resR.ok) throw new Error(await mensagemErroResposta(resR, 'Não foi possível carregar fretes.'))
       const dado = (await resR.json()) as { receitas: ReceitaFreteDto[] }
       setReceitas(dado.receitas || [])
       if (resV.ok) {
@@ -194,10 +199,13 @@ export default function TransportesFretesPage() {
         produto: item.produto,
         nf: item.nf || '',
         nfComplementar: item.nfComplementar || '',
-        comprovanteCfArquivo: item.comprovanteCfArquivo || item.danfeArquivo || '',
-        cteArquivo: item.cteArquivo || '',
-        romaneioArquivo: item.romaneioArquivo || '',
-        reciboArquivo: item.reciboArquivo || '',
+        comprovantesArquivo: listaArquivos(item.comprovantesArquivo),
+        comprovanteCfArquivo: listaArquivos(item.comprovanteCfArquivo),
+        nfArquivo: listaArquivos(item.nfArquivo?.length ? item.nfArquivo : item.danfeArquivo),
+        cteArquivo: listaArquivos(item.cteArquivo),
+        mdfeArquivo: listaArquivos(item.mdfeArquivo),
+        romaneioArquivo: listaArquivos(item.romaneioArquivo),
+        reciboArquivo: listaArquivos(item.reciboArquivo),
         qtdKg: item.qtdKg ? formatNumeroBr(item.qtdKg, 3) : '',
         valorSaca: item.valorSaca ? formatNumeroBr(item.valorSaca) : '',
         freteTotal: total ? formatNumeroBr(total) : '',
@@ -260,10 +268,14 @@ export default function TransportesFretesPage() {
           produto: form.produto,
           nf: form.nf || null,
           nfComplementar: form.nfComplementar || null,
-          comprovanteCfArquivo: form.comprovanteCfArquivo || null,
-          cteArquivo: form.cteArquivo || null,
-          romaneioArquivo: form.romaneioArquivo || null,
-          reciboArquivo: form.reciboArquivo || null,
+          comprovantesArquivo: form.comprovantesArquivo || [],
+          comprovanteCfArquivo: form.comprovanteCfArquivo || [],
+          nfArquivo: form.nfArquivo || [],
+          danfeArquivo: form.nfArquivo?.[0] || null,
+          cteArquivo: form.cteArquivo || [],
+          mdfeArquivo: form.mdfeArquivo || [],
+          romaneioArquivo: form.romaneioArquivo || [],
+          reciboArquivo: form.reciboArquivo || [],
           qtdKg: numeroBr(form.qtdKg) || 0,
           valorSaca: numeroBr(form.valorSaca) || 0,
           freteTotal: proprio
@@ -287,7 +299,9 @@ export default function TransportesFretesPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao gravar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao gravar.')))
+      }
       setAberto(false)
       avisar(editando ? 'Frete atualizado.' : 'Frete lançado.')
       await carregar()
@@ -303,7 +317,9 @@ export default function TransportesFretesPage() {
     try {
       const res = await fetch(`/api/transportes/receitas?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('Frete excluído.')
       await carregar()
     } catch (error) {
@@ -636,11 +652,10 @@ export default function TransportesFretesPage() {
               <span className="text-sm font-semibold">
                 Data <span className="text-destructive">*</span>
               </span>
-              <input
-                type="date"
+              <InputDataBR
                 value={form.data}
-                onChange={(e) => setForm((f) => ({ ...f, data: e.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                onChange={(data) => setForm((f) => ({ ...f, data }))}
+                className="mt-1.5"
               />
             </label>
             <SelectComMais
@@ -719,31 +734,50 @@ export default function TransportesFretesPage() {
               <div>
                 <p className="text-sm font-bold text-foreground">Anexar documentos</p>
                 <p className="text-xs text-muted-foreground">
-                  PDF ou imagem · Comprovante CF, CT-e, romaneio e recibo
+                  PDF ou imagem · vários arquivos por categoria (comprovantes, CF, NF, CT-e, MDF-e, romaneio e recibo)
                 </p>
               </div>
-              <ArquivoLocalField
-                label="Comprovante — CF"
+              <ArquivoLocalMultiField
+                label="Comprovantes"
                 pasta="comprovantes"
-                value={form.comprovanteCfArquivo}
+                values={form.comprovantesArquivo}
+                onChange={(comprovantesArquivo) => setForm((f) => ({ ...f, comprovantesArquivo }))}
+                botaoTexto="Adicionar comprovante"
+              />
+              <ArquivoLocalMultiField
+                label="CF"
+                pasta="comprovantes"
+                values={form.comprovanteCfArquivo}
                 onChange={(comprovanteCfArquivo) => setForm((f) => ({ ...f, comprovanteCfArquivo }))}
               />
-              <ArquivoLocalField
+              <ArquivoLocalMultiField
+                label="NF"
+                pasta="danfe"
+                values={form.nfArquivo}
+                onChange={(nfArquivo) => setForm((f) => ({ ...f, nfArquivo }))}
+              />
+              <ArquivoLocalMultiField
                 label="CT-e"
                 pasta="comprovantes"
-                value={form.cteArquivo}
+                values={form.cteArquivo}
                 onChange={(cteArquivo) => setForm((f) => ({ ...f, cteArquivo }))}
               />
-              <ArquivoLocalField
+              <ArquivoLocalMultiField
+                label="MDF-e"
+                pasta="comprovantes"
+                values={form.mdfeArquivo}
+                onChange={(mdfeArquivo) => setForm((f) => ({ ...f, mdfeArquivo }))}
+              />
+              <ArquivoLocalMultiField
                 label="Romaneio"
                 pasta="comprovantes"
-                value={form.romaneioArquivo}
+                values={form.romaneioArquivo}
                 onChange={(romaneioArquivo) => setForm((f) => ({ ...f, romaneioArquivo }))}
               />
-              <ArquivoLocalField
+              <ArquivoLocalMultiField
                 label="Recibo"
                 pasta="comprovantes"
-                value={form.reciboArquivo}
+                values={form.reciboArquivo}
                 onChange={(reciboArquivo) => setForm((f) => ({ ...f, reciboArquivo }))}
               />
             </div>
@@ -841,4 +875,20 @@ export default function TransportesFretesPage() {
       <Toast message={toast.text} tick={toast.tick} />
     </PageShell>
   )
+}
+
+function listaArquivos(valor: string | string[] | null | undefined): string[] {
+  if (valor == null || valor === '') return []
+  if (Array.isArray(valor)) return valor.map((p) => String(p || '').trim()).filter(Boolean)
+  const texto = String(valor).trim()
+  if (!texto) return []
+  try {
+    const parsed = JSON.parse(texto) as unknown
+    if (Array.isArray(parsed)) {
+      return parsed.map((p) => String(p || '').trim()).filter(Boolean)
+    }
+  } catch {
+    /* caminho único */
+  }
+  return [texto]
 }

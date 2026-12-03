@@ -4,6 +4,7 @@ import { listarExtratoFolhaMotorista } from '@/lib/rh-folha-motorista'
 import { gerarReciboFolhaMotoristaPdf } from '@/lib/recibo-folha-motorista-pdf'
 import { prisma } from '@/lib/db'
 import { rotuloCargo } from '@/lib/rh'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   const ate = url.searchParams.get('ate')
   const status = url.searchParams.get('status')
   if (!funcionarioId) {
-    return Response.json({ ok: false, erro: 'Informe funcionarioId.' }, { status: 400 })
+    return jsonErro(400, 'Informe funcionarioId.')
   }
 
   const [funcionario, empresa] = await Promise.all([
@@ -25,7 +26,7 @@ export async function GET(request: Request) {
     dadosEmpresaConta(gate.contaId),
   ])
   if (!funcionario) {
-    return Response.json({ ok: false, erro: 'Funcionário não encontrado.' }, { status: 404 })
+    return jsonErro(404, 'Funcionário não encontrado.')
   }
 
   const extrato = await listarExtratoFolhaMotorista({

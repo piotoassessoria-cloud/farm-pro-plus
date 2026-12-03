@@ -11,6 +11,7 @@ import type {
 } from '@/lib/export-contador-tipos'
 import { PASTAS_EXPORT_PADRAO } from '@/lib/export-contador-tipos'
 import { GhostButton, Modal, NextButton, PrimaryButton } from '@/components/cadastro-ui'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 const MESES = [
   { v: 1, l: 'Janeiro' },
@@ -43,6 +44,8 @@ function resumoTexto(c: ContagemExportContador): string {
   if (c.canceladas) partes.push(`${c.canceladas} cancelada${c.canceladas === 1 ? '' : 's'}`)
   if (c.cce) partes.push(`${c.cce} CC-e`)
   if (c.mdfe) partes.push(`${c.mdfe} MDF-e`)
+  if (c.cteEmitidos) partes.push(`${c.cteEmitidos} CT-e emitido${c.cteEmitidos === 1 ? '' : 's'}`)
+  if (c.cteRecebidos) partes.push(`${c.cteRecebidos} CT-e recebido${c.cteRecebidos === 1 ? '' : 's'}`)
   return partes.length ? partes.join(', ') : 'Nenhum documento com XML no período.'
 }
 
@@ -114,13 +117,16 @@ export function ExportContadorDialog({
       const json = (await res.json()) as PreviewExportContador & { ok?: boolean; erro?: string }
       if (!res.ok || !('totais' in json)) {
         setPreview(null)
-        setErro(json.erro || 'Não foi possível montar a prévia.')
+        setErro(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'Não foi possível montar a prévia.')),
+        )
         return
       }
       setPreview(json)
-    } catch {
+    } catch (erro) {
       setPreview(null)
-      setErro('Falha de rede na prévia.')
+      setErro(mensagemErroCatch(erro, 'Não foi possível montar a prévia.'))
     } finally {
       setCarregandoPreview(false)
     }
@@ -152,10 +158,14 @@ export function ExportContadorDialog({
       })
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { erro?: string }
-        throw new Error(json.erro || 'Falha ao gerar o ZIP.')
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao gerar o ZIP.')),
+        )
       }
       const blob = await res.blob()
       const nome =
+        res.headers.get('X-FarmPro-Arquivo') ||
+        // Cabeçalho legado (pré-rebrand), se algum proxy/cache ainda o devolver
         res.headers.get('X-AgroNota-Arquivo') ||
         `Contador_${ano}-${String(mes).padStart(2, '0')}.zip`
       const url = URL.createObjectURL(blob)
@@ -166,7 +176,7 @@ export function ExportContadorDialog({
       URL.revokeObjectURL(url)
       onClose()
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha ao baixar.')
+      setErro(mensagemErroCatch(e, 'Falha ao baixar.'))
     } finally {
       setBaixando(false)
     }
@@ -189,10 +199,14 @@ export function ExportContadorDialog({
         body: JSON.stringify({}),
       })
       const json = (await res.json()) as { mensagem?: string; erro?: boolean }
-      if (!res.ok) throw new Error(json.mensagem || 'Falha ao consultar a SEFAZ.')
+      if (!res.ok) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao consultar a SEFAZ.')),
+        )
+      }
       await carregarPreview()
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha ao buscar XMLs.')
+      setErro(mensagemErroCatch(e, 'Falha ao buscar XMLs.'))
     } finally {
       setBuscandoXml(false)
     }
@@ -300,6 +314,8 @@ export function ExportContadorDialog({
               ['eventos', '02 — Canceladas / CC-e'],
               ['compras', '03 — Compras (procNFe)'],
               ['mdfe', '04 — MDF-e transportes'],
+              ['cteEmitidos', '05 — CT-e emitidos'],
+              ['cteRecebidos', '06 — CT-e recebidos'],
               ['resumo', 'Resumo fiscal CSV'],
             ] as const
           ).map(([key, label]) => (

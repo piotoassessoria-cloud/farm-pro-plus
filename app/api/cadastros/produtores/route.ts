@@ -1,6 +1,7 @@
 import { listarProdutores, salvarProdutores } from '@/lib/persistencia-sqlite'
 import type { ProdutorCadastro } from '@/components/nota-fiscal/types'
 import { exigirSessao } from '@/lib/auth'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
@@ -16,9 +17,9 @@ export async function PUT(request: Request) {
   try {
     itens = (await request.json()) as ProdutorCadastro[]
   } catch {
-    return Response.json({ erro: 'Lista inválida.' }, { status: 400 })
+    return jsonErro(400, 'Lista inválida.')
   }
-  if (!Array.isArray(itens)) return Response.json({ erro: 'Esperava um array.' }, { status: 400 })
+  if (!Array.isArray(itens)) return jsonErro(400, 'Esperava um array.')
   await salvarProdutores(itens, gate.contaId)
   return Response.json({ ok: true, total: itens.length })
 }

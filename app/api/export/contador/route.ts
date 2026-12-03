@@ -5,6 +5,7 @@ import {
   type PastasExportContador,
   resolverContasExport,
 } from '@/lib/export-contador'
+import { jsonErro, type StatusErroHttp } from '@/lib/api-resposta'
 
 type Body = {
   contaId?: string | null
@@ -23,13 +24,13 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as Body
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   const mes = Number(body.mes || 0)
   const ano = Number(body.ano || 0)
   if (!mes || mes < 1 || mes > 12 || !ano || ano < 2000) {
-    return Response.json({ ok: false, erro: 'Informe mês e ano válidos.' }, { status: 400 })
+    return jsonErro(400, 'Informe mês e ano válidos.')
   }
 
   const resolvido = await resolverContasExport(gate, {
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
     todas: Boolean(body.todas),
   })
   if (!resolvido.ok) {
-    return Response.json({ ok: false, erro: resolvido.erro }, { status: resolvido.status })
+    return jsonErro(resolvido.status as StatusErroHttp, resolvido.erro)
   }
 
   try {
@@ -64,7 +65,7 @@ export async function POST(request: Request) {
     })
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : 'Falha ao gerar o pacote do contador.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
@@ -77,7 +78,7 @@ export async function GET(request: Request) {
   const mes = Number(url.searchParams.get('mes') || 0)
   const ano = Number(url.searchParams.get('ano') || 0)
   if (!mes || mes < 1 || mes > 12 || !ano || ano < 2000) {
-    return Response.json({ ok: false, erro: 'Informe mês e ano válidos.' }, { status: 400 })
+    return jsonErro(400, 'Informe mês e ano válidos.')
   }
 
   const pastas: Partial<PastasExportContador> = {}
@@ -94,7 +95,7 @@ export async function GET(request: Request) {
     contaIds: contaIdsParam ? contaIdsParam.split(',').map((s) => s.trim()) : undefined,
   })
   if (!resolvido.ok) {
-    return Response.json({ ok: false, erro: resolvido.erro }, { status: resolvido.status })
+    return jsonErro(resolvido.status as StatusErroHttp, resolvido.erro)
   }
 
   try {
@@ -116,6 +117,6 @@ export async function GET(request: Request) {
     })
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : 'Falha ao gerar o pacote do contador.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

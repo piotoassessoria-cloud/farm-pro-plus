@@ -22,15 +22,18 @@ const CHAVES_BACKUP = [
   'integracao_dominio',
 ] as const
 
-export type BackupAgroNota = {
+export type BackupFarmPro = {
   versao: 1
-  app: 'agronota'
+  app: 'farmpro' | 'agronota'
   userId: string
   em: string
   itens: Record<string, string>
 }
 
-export async function montarBackup(): Promise<BackupAgroNota> {
+/** @deprecated Alias legado de BackupFarmPro (pacotes antigos). */
+export type BackupAgroNota = BackupFarmPro
+
+export async function montarBackup(): Promise<BackupFarmPro> {
   await hidratarArmazenamento()
   const sessao = lerSessao()
   const itens: Record<string, string> = {}
@@ -43,7 +46,7 @@ export async function montarBackup(): Promise<BackupAgroNota> {
   }
   return {
     versao: 1,
-    app: 'agronota',
+    app: 'farmpro',
     userId: sessao?.id || 'sem-sessao',
     em: new Date().toISOString(),
     itens,
@@ -58,8 +61,8 @@ export async function exportarBackupZip(): Promise<{ ok: true; chaves: number } 
     const data = new Date()
     const carimbo = `${data.getFullYear()}${String(data.getMonth() + 1).padStart(2, '0')}${String(data.getDate()).padStart(2, '0')}`
     baixarBlob(
-      montarZipStore([{ nome: 'agronota-backup.json', conteudo: JSON.stringify(backup) }]),
-      `agronota-backup-${carimbo}.zip`,
+      montarZipStore([{ nome: 'farmpro-backup.json', conteudo: JSON.stringify(backup) }]),
+      `farmpro-backup-${carimbo}.zip`,
     )
     return { ok: true, chaves: qtd }
   } catch (error) {
@@ -70,9 +73,10 @@ export async function exportarBackupZip(): Promise<{ ok: true; chaves: number } 
 export async function importarBackup(arquivo: File): Promise<{ ok: true; chaves: number } | { ok: false; erro: string }> {
   try {
     const texto = await lerConteudoBackup(arquivo)
-    const bruto = JSON.parse(texto) as BackupAgroNota
-    if (bruto?.versao !== 1 || bruto.app !== 'agronota' || !bruto.itens || typeof bruto.itens !== 'object') {
-      return { ok: false, erro: 'O arquivo não é um backup válido do AgroNota.' }
+    const bruto = JSON.parse(texto) as BackupFarmPro
+    const appOk = bruto?.app === 'farmpro' || bruto?.app === 'agronota'
+    if (bruto?.versao !== 1 || !appOk || !bruto.itens || typeof bruto.itens !== 'object') {
+      return { ok: false, erro: 'O arquivo não é um backup válido do Farm Pro+.' }
     }
     let gravadas = 0
     for (const [chave, valor] of Object.entries(bruto.itens)) {
@@ -95,13 +99,12 @@ async function lerConteudoBackup(arquivo: File): Promise<string> {
   if (nome.endsWith('.zip')) {
     const buffer = new Uint8Array(await arquivo.arrayBuffer())
     const json = extrairJsonDoZip(buffer)
-    if (!json) throw new Error('O ZIP não contém agronota-backup.json.')
+    if (!json) throw new Error('O ZIP não contém farmpro-backup.json (nem o manifesto legado).')
     return json
   }
-  // tenta JSON puro
   const texto = await arquivo.text()
   if (texto.trim().startsWith('{')) return texto
-  throw new Error('Use um arquivo .json ou .zip de backup do AgroNota.')
+  throw new Error('Use um arquivo .json ou .zip de backup do Farm Pro+.')
 }
 
 /** Extrator mínimo Store (sem deflate) para o nosso ZIP de backup. */
@@ -117,8 +120,13 @@ function extrairJsonDoZip(bytes: Uint8Array): string | null {
     const nome = encoder.decode(bytes.subarray(offset + 30, offset + 30 + nomeLen))
     const inicio = offset + 30 + nomeLen + extraLen
     const dados = bytes.subarray(inicio, inicio + compSize)
-    if (nome.endsWith('agronota-backup.json') || nome === 'agronota-backup.json') {
-      if (metodo !== 0) throw new Error('Este ZIP usa compressão; exporte de novo pelo AgroNota.')
+    if (
+      nome.endsWith('farmpro-backup.json') ||
+      nome === 'farmpro-backup.json' ||
+      nome.endsWith('agronota-backup.json') ||
+      nome === 'agronota-backup.json'
+    ) {
+      if (metodo !== 0) throw new Error('Este ZIP usa compressão; exporte de novo pelo Farm Pro+.')
       return encoder.decode(dados)
     }
     offset = inicio + compSize

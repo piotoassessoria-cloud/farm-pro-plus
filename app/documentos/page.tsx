@@ -12,8 +12,6 @@ import {
   Upload,
 } from 'lucide-react'
 import {
-  FilterChip,
-  FilterChips,
   GhostButton,
   ListCard,
   ListCardActionButton,
@@ -23,16 +21,16 @@ import {
   Modal,
   NextButton,
   PageShell,
-  PageTitle,
   Panel,
-  PrimaryButton,
   SearchField,
   Toast,
   Toolbar,
 } from '@/components/cadastro-ui'
+import { BtnPrimary, InputDataBR, ModuleTabs, PageHeader } from '@/components/padrao'
 import { ExportContadorBotao } from '@/components/export-contador-dialog'
 import { PdfPreview } from '@/components/pdf-preview'
 import { carregarContextoContaAtiva, confirmarAcaoNaContaAtiva } from '@/lib/conta-ativa-cliente'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 import {
   CATEGORIAS_DOCUMENTO,
@@ -383,7 +381,11 @@ export default function DocumentosPage() {
       const qs = params.toString()
       const res = await fetch(`/api/documentos${qs ? `?${qs}` : ''}`, { cache: 'no-store' })
       const json = (await res.json()) as { ok?: boolean; documentos?: DocumentoDto[]; erro?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao carregar documentos.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao carregar documentos.')),
+        )
+      }
       setDocumentos(Array.isArray(json.documentos) ? json.documentos : [])
     } catch (error) {
       avisar(error instanceof Error ? error.message : 'Falha ao carregar documentos.')
@@ -658,7 +660,11 @@ export default function DocumentosPage() {
         erro?: string
         item?: { id: string; numero: string; propriedadeId: string; propriedadeNome: string }
       } | null
-      if (!res.ok || !json?.ok || !json.item) throw new Error(json?.erro || 'Falha ao adicionar matrícula.')
+      if (!res.ok || !json || json.ok === false || !json.item) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao adicionar matrícula.')),
+        )
+      }
       const item = json.item
       setMatriculas((atual) => {
         if (atual.some((m) => m.id === item.id)) return atual
@@ -712,8 +718,11 @@ export default function DocumentosPage() {
         erro?: string
         subcategoria?: DocumentoSubcategoriaDto
       } | null
-      if (!res.ok || !json?.ok || !json.subcategoria) {
-        throw new Error(json?.erro || 'Falha ao cadastrar subcategoria.')
+      if (!res.ok || json?.ok === false || !json?.subcategoria) {
+        throw new Error(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'Falha ao cadastrar subcategoria.')),
+        )
       }
       setSubcatsCadastradas((atual) => [...atual, json.subcategoria!])
       setForm((atual) => ({ ...atual, subcategoria: json.subcategoria!.nome }))
@@ -798,7 +807,12 @@ export default function DocumentosPage() {
         erro?: string
         documento?: DocumentoDto
       } | null
-      if (!res.ok || !json?.ok) throw new Error(json?.erro || (editando ? 'Falha ao atualizar.' : 'Falha no upload.'))
+      if (!res.ok || json?.ok === false) {
+        throw new Error(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, editando ? 'Falha ao atualizar.' : 'Falha no upload.')),
+        )
+      }
       setModalNovo(false)
       setEditando(null)
       avisar(editando ? 'Documento atualizado.' : 'Documento salvo.')
@@ -815,7 +829,11 @@ export default function DocumentosPage() {
     try {
       const res = await fetch(`/api/documentos/${encodeURIComponent(doc.id)}`, { method: 'DELETE' })
       const json = (await res.json().catch(() => null)) as { ok?: boolean; erro?: string } | null
-      if (!res.ok || !json?.ok) throw new Error(json?.erro || 'Falha ao excluir.')
+      if (!res.ok || json?.ok === false) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao excluir.')),
+        )
+      }
       avisar('Documento excluído.')
       await carregar()
     } catch (error) {
@@ -851,25 +869,21 @@ export default function DocumentosPage() {
 
   return (
     <PageShell>
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <PageTitle>Documentos & Anexos</PageTitle>
-          <p className="mt-1 text-sm text-[#5b625f]">
-            Guarde títulos, CRLV, contratos e comprovantes no notebook, com alerta de validade.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <ExportContadorBotao label="Pacote para contador" />
-          <PrimaryButton
+      <PageHeader
+        title="Documentos & Anexos"
+        description="Títulos, CRLV, AET Federal/Estaduais, apólices e comprovantes — com alerta de validade."
+        actions={<ExportContadorBotao label="Pacote para contador" />}
+        primaryAction={
+          <BtnPrimary
             onClick={() => {
               void abrirNovo()
             }}
           >
             <Plus className="size-4" />
             Novo Documento
-          </PrimaryButton>
-        </div>
-      </div>
+          </BtnPrimary>
+        }
+      />
 
       <Panel className="mb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
@@ -913,13 +927,12 @@ export default function DocumentosPage() {
       ) : null}
 
       <Panel>
-        <FilterChips className="mb-3">
-          {ABAS.map((item) => (
-            <FilterChip key={item.id} active={aba === item.id} onClick={() => setAba(item.id)}>
-              {item.label}
-            </FilterChip>
-          ))}
-        </FilterChips>
+        <ModuleTabs
+          className="mb-3"
+          items={ABAS.map((item) => ({ id: item.id, label: item.label }))}
+          value={aba}
+          onChange={(id) => setAba(id as AbaFiltro)}
+        />
 
         <Toolbar>
           <SearchField
@@ -1230,11 +1243,9 @@ export default function DocumentosPage() {
                   </p>
                 </Campo>
                 <Campo label="Data de emissão">
-                  <input
-                    type="date"
+                  <InputDataBR
                     value={form.dataEmissao}
-                    onChange={(event) => setForm((atual) => ({ ...atual, dataEmissao: event.target.value }))}
-                    className="h-11 w-full rounded-lg border border-[#e4e6e4] px-3 text-sm outline-none focus:border-[#1fa34a]"
+                    onChange={(dataEmissao) => setForm((atual) => ({ ...atual, dataEmissao }))}
                   />
                 </Campo>
               </>
@@ -1351,11 +1362,9 @@ export default function DocumentosPage() {
 
             {form.categoria === 'COMPROVANTES' ? (
               <Campo label="Data do comprovante">
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.dataEmissao}
-                  onChange={(event) => setForm((atual) => ({ ...atual, dataEmissao: event.target.value }))}
-                  className="h-11 w-full rounded-lg border border-[#e4e6e4] px-3 text-sm outline-none focus:border-[#1fa34a]"
+                  onChange={(dataEmissao) => setForm((atual) => ({ ...atual, dataEmissao }))}
                 />
               </Campo>
             ) : null}
@@ -1378,11 +1387,9 @@ export default function DocumentosPage() {
             ) : null}
 
             <Campo label="Data de vencimento / validade">
-              <input
-                type="date"
+              <InputDataBR
                 value={form.dataValidade}
-                onChange={(event) => setForm((atual) => ({ ...atual, dataValidade: event.target.value }))}
-                className="h-11 w-full rounded-lg border border-[#e4e6e4] px-3 text-sm outline-none focus:border-[#1fa34a]"
+                onChange={(dataValidade) => setForm((atual) => ({ ...atual, dataValidade }))}
               />
             </Campo>
           </div>

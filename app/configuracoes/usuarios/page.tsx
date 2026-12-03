@@ -33,6 +33,7 @@ import {
   type UsuarioPublico,
 } from '@/lib/auth-client'
 import { formatDataBr } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 function formVazio() {
   return {
@@ -71,10 +72,12 @@ export default function UsuariosPermissoesPage() {
       }
       const res = await fetch('/api/configuracoes/usuarios', { cache: 'no-store' })
       const dado = (await res.json()) as { ok?: boolean; usuarios?: UsuarioGestaoDto[]; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Sem permissão.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Sem permissão.')))
+      }
       setUsuarios(dado.usuarios || [])
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao carregar usuários.')
+      avisar(mensagemErroCatch(error, 'Falha ao carregar usuários.'))
     } finally {
       setCarregando(false)
     }
@@ -129,12 +132,16 @@ export default function UsuariosPermissoesPage() {
           body: JSON.stringify({ senha: form.senha }),
         })
         const dado = (await res.json()) as { ok?: boolean; erro?: string }
-        if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao redefinir senha.')
+        if (!res.ok || dado.ok === false) {
+          throw new Error(
+            mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao redefinir senha.')),
+          )
+        }
         setAberto(false)
         avisar('Senha redefinida.')
         await carregar()
       } catch (error) {
-        avisar(error instanceof Error ? error.message : 'Falha ao salvar.')
+        avisar(mensagemErroCatch(error, 'Falha ao salvar.'))
       } finally {
         setSalvando(false)
       }
@@ -155,7 +162,9 @@ export default function UsuariosPermissoesPage() {
           body: JSON.stringify(form),
         })
         const dado = (await res.json()) as { ok?: boolean; erro?: string; mensagem?: string }
-        if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao cadastrar.')
+        if (!res.ok || dado.ok === false) {
+          throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao cadastrar.')))
+        }
         avisar(dado.mensagem || 'Usuário criado.')
       } else {
         const res = await fetch(`/api/configuracoes/usuarios/${editando!.id}`, {
@@ -169,13 +178,15 @@ export default function UsuariosPermissoesPage() {
           }),
         })
         const dado = (await res.json()) as { ok?: boolean; erro?: string }
-        if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao atualizar.')
+        if (!res.ok || dado.ok === false) {
+          throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao atualizar.')))
+        }
         avisar('Usuário atualizado.')
       }
       setAberto(false)
       await carregar()
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao salvar.')
+      avisar(mensagemErroCatch(error, 'Falha ao salvar.'))
     } finally {
       setSalvando(false)
     }
@@ -189,11 +200,13 @@ export default function UsuariosPermissoesPage() {
         body: JSON.stringify({ ativo: !item.ativo }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao alterar status.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao alterar status.')))
+      }
       avisar(item.ativo ? 'Usuário desativado.' : 'Usuário ativado.')
       await carregar()
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao alterar status.')
+      avisar(mensagemErroCatch(error, 'Falha ao alterar status.'))
     }
   }
 
@@ -206,11 +219,13 @@ export default function UsuariosPermissoesPage() {
     try {
       const res = await fetch(`/api/configuracoes/usuarios/${item.id}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('Usuário excluído.')
       await carregar()
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao excluir.')
+      avisar(mensagemErroCatch(error, 'Falha ao excluir.'))
     }
   }
 
@@ -233,11 +248,13 @@ export default function UsuariosPermissoesPage() {
     try {
       const res = await fetch(`/api/configuracoes/usuarios/${item.id}/isolar`, { method: 'POST' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string; mensagem?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao isolar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao isolar.')))
+      }
       avisar(dado.mensagem || 'Conta isolada.')
       await carregar()
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao isolar.')
+      avisar(mensagemErroCatch(error, 'Falha ao isolar.'))
     }
   }
 
@@ -248,7 +265,7 @@ export default function UsuariosPermissoesPage() {
     <PageShell>
       <PageHeader
         title="Usuários e Permissões"
-        description="Gestão de acessos do AgroNota. Apenas administradores podem alterar perfis."
+        description="Gestão de acessos do Farm Pro +. Apenas administradores podem alterar perfis."
         actions={
           <PrimaryButton onClick={abrirNovo}>
             <Plus className="size-4" />

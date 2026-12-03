@@ -1,3 +1,4 @@
+import { CONTA_PADRAO } from '@/lib/conta'
 import { prisma } from '@/lib/db'
 import {
   CONFIG_EMISSOR_ID,
@@ -7,6 +8,11 @@ import {
 
 export { CONFIG_EMISSOR_ID, CONFIG_EMISSOR_PADRAO }
 export type { ConfiguracaoEmissorDto }
+
+function idDaConta(contaId?: string | null): string {
+  const id = (contaId || '').trim()
+  return id || CONTA_PADRAO
+}
 
 function limitarNumero(valor: number, min = 0, max = 999_999_999): number {
   if (!Number.isFinite(valor)) return min
@@ -53,11 +59,27 @@ export function paraDto(row: RowConfig): ConfiguracaoEmissorDto {
   }
 }
 
-export async function obterConfiguracaoEmissor(): Promise<ConfiguracaoEmissorDto> {
-  const existente = await prisma.configuracaoEmissor.findUnique({ where: { id: CONFIG_EMISSOR_ID } })
+export async function obterConfiguracaoEmissor(contaId?: string | null): Promise<ConfiguracaoEmissorDto> {
+  const id = idDaConta(contaId)
+  const existente = await prisma.configuracaoEmissor.findUnique({ where: { id } })
   if (existente) return paraDto(existente)
+  // Conta isolada: herda ambiente/série da conta principal, mas numeração começa do zero.
+  const base = id === CONTA_PADRAO
+    ? null
+    : await prisma.configuracaoEmissor.findUnique({ where: { id: CONTA_PADRAO } })
   const criado = await prisma.configuracaoEmissor.create({
-    data: { id: CONFIG_EMISSOR_ID },
+    data: {
+      id,
+      serieAtual: base?.serieAtual ?? 920,
+      ultimoNumeroNfe: 0,
+      serieMdfe: (base as { serieMdfe?: number } | null)?.serieMdfe ?? base?.serieAtual ?? 920,
+      ultimoNumeroMdfe: 0,
+      ambienteSefaz: base?.ambienteSefaz ?? 1,
+      aliquotaFunrural: base?.aliquotaFunrural ?? 1.5,
+      contadorNome: '',
+      contadorCnpj: '',
+      contadorEmail: '',
+    },
   })
   return paraDto(criado)
 }
@@ -75,8 +97,10 @@ export async function atualizarConfiguracaoEmissor(
     contadorCnpj: string
     contadorEmail: string
   }>,
+  contaId?: string | null,
 ): Promise<ConfiguracaoEmissorDto> {
-  await obterConfiguracaoEmissor()
+  const id = idDaConta(contaId)
+  await obterConfiguracaoEmissor(id)
   const data: Record<string, unknown> = {}
   const serieNfe = patch.serieNfe ?? patch.serieAtual
   if (serieNfe != null) data.serieAtual = limitarSerie(Number(serieNfe))
@@ -93,24 +117,23 @@ export async function atualizarConfiguracaoEmissor(
   if (patch.contadorEmail != null) data.contadorEmail = String(patch.contadorEmail).trim()
 
   const atualizado = await prisma.configuracaoEmissor.update({
-    where: { id: CONFIG_EMISSOR_ID },
+    where: { id },
     data,
   })
   return paraDto(atualizado)
 }
 
-/**
- * Próximo número = max(ultimoNumeroConfigurado, maxNumeroNoBancoDaquelaSerie) + 1,
- * pulando números já usados na série.
- */
+/** Reserva o próximo número livre na série desta conta (`max(último, banco) + 1`). */
 export async function reservarNumeroNfeEmissor(opcoes?: {
+  contaId?: string | null
   seriePreferida?: number
   numerosUsados?: Set<number> | number[]
 }): Promise<{ serie: number; numero: number }> {
+  const id = idDaConta(opcoes?.contaId)
   return prisma.$transaction(async (tx) => {
-    let row = await tx.configuracaoEmissor.findUnique({ where: { id: CONFIG_EMISSOR_ID } })
+    let row = await tx.configuracaoEmissor.findUnique({ where: { id } })
     if (!row) {
-      row = await tx.configuracaoEmissor.create({ data: { id: CONFIG_EMISSOR_ID } })
+      row = await tx.configuracaoEmissor.create({ data: { id } })
     }
 
     const serie =
@@ -118,19 +141,11 @@ export async function reservarNumeroNfeEmissor(opcoes?: {
         ? limitarSerie(opcoes.seriePreferida)
         : limitarSerie(row.serieAtual)
 
-    const usados = new Set(
-      opcoes?.numerosUsados instanceof Set
-        ? opcoes.numerosUsados
-        : Array.isArray(opcoes?.numerosUsados)
-          ? opcoes.numerosUsados
-          : [],
-    )
-    const maxBanco = usados.size > 0 ? Math.max(0, ...usados) : 0
-    let numero = Math.max(limitarNumero(row.ultimoNumeroNfe, 0), maxBanco) + 1
-    while (usados.has(numero) && numero < 999_999_999) numero += 1
+    const usados = normalizarUsados(opcoes?.numerosUsados)
+    const numero = proximoNumeroLivre(limitarNumero(row.ultimoNumeroNfe, 0), usados)
 
     await tx.configuracaoEmissor.update({
-      where: { id: CONFIG_EMISSOR_ID },
+      where: { id },
       data: {
         serieAtual: serie,
         ultimoNumeroNfe: Math.min(999_999_999, numero),
@@ -142,13 +157,15 @@ export async function reservarNumeroNfeEmissor(opcoes?: {
 }
 
 export async function reservarNumeroMdfeEmissor(opcoes?: {
+  contaId?: string | null
   seriePreferida?: number
   numerosUsados?: Set<number> | number[]
 }): Promise<{ serie: number; numero: number }> {
+  const id = idDaConta(opcoes?.contaId)
   return prisma.$transaction(async (tx) => {
-    let row = await tx.configuracaoEmissor.findUnique({ where: { id: CONFIG_EMISSOR_ID } })
+    let row = await tx.configuracaoEmissor.findUnique({ where: { id } })
     if (!row) {
-      row = await tx.configuracaoEmissor.create({ data: { id: CONFIG_EMISSOR_ID } })
+      row = await tx.configuracaoEmissor.create({ data: { id } })
     }
 
     const serieCfg = (row as RowConfig).serieMdfe ?? row.serieAtual
@@ -158,19 +175,11 @@ export async function reservarNumeroMdfeEmissor(opcoes?: {
         ? limitarSerie(opcoes.seriePreferida)
         : limitarSerie(serieCfg)
 
-    const usados = new Set(
-      opcoes?.numerosUsados instanceof Set
-        ? opcoes.numerosUsados
-        : Array.isArray(opcoes?.numerosUsados)
-          ? opcoes.numerosUsados
-          : [],
-    )
-    const maxBanco = usados.size > 0 ? Math.max(0, ...usados) : 0
-    let numero = Math.max(limitarNumero(ultimoCfg, 0), maxBanco) + 1
-    while (usados.has(numero) && numero < 999_999_999) numero += 1
+    const usados = normalizarUsados(opcoes?.numerosUsados)
+    const numero = proximoNumeroLivre(limitarNumero(ultimoCfg, 0), usados)
 
     await tx.configuracaoEmissor.update({
-      where: { id: CONFIG_EMISSOR_ID },
+      where: { id },
       data: {
         serieMdfe: serie,
         ultimoNumeroMdfe: Math.min(999_999_999, numero),
@@ -181,23 +190,58 @@ export async function reservarNumeroMdfeEmissor(opcoes?: {
   })
 }
 
-/** Após cStat 100: confirma o último número autorizado na configuração. */
-export async function confirmarNumeroAutorizado(tipo: 'nfe' | 'mdfe', serie: number, numero: number) {
-  if (!(numero >= 1) || !(serie >= 1)) return obterConfiguracaoEmissor()
-  const atual = await obterConfiguracaoEmissor()
+function normalizarUsados(valor?: Set<number> | number[]): Set<number> {
+  if (valor instanceof Set) return valor
+  if (Array.isArray(valor)) return new Set(valor.filter((n) => Number.isFinite(n) && n >= 1))
+  return new Set()
+}
+
+/**
+ * Próximo número = max(último configurado, maior no banco) + 1,
+ * pulando qualquer número já presente em `usados`.
+ * `ultimo` é o último nº consumido (UI / pós-autorização), não um teto de buracos a preencher.
+ */
+export function proximoNumeroLivre(ultimo: number, usados: Set<number>): number {
+  const maxUsado = usados.size > 0 ? Math.max(0, ...usados) : 0
+  const ultimoN = Math.max(0, Math.floor(ultimo) || 0)
+  let numero = Math.max(ultimoN, maxUsado) + 1
+  while (usados.has(numero) && numero < 999_999_999) numero += 1
+  return Math.min(999_999_999, numero)
+}
+
+/** Após cStat 100: confirma o último número autorizado na configuração da conta. */
+export async function confirmarNumeroAutorizado(
+  tipo: 'nfe' | 'mdfe',
+  serie: number,
+  numero: number,
+  contaId?: string | null,
+) {
+  if (!(numero >= 1) || !(serie >= 1)) return obterConfiguracaoEmissor(contaId)
+  const atual = await obterConfiguracaoEmissor(contaId)
   if (tipo === 'nfe') {
-    return atualizarConfiguracaoEmissor({
-      serieNfe: serie,
-      ultimoNumeroNfe: Math.max(atual.ultimoNumeroNfe, numero),
-    })
+    return atualizarConfiguracaoEmissor(
+      {
+        serieNfe: serie,
+        ultimoNumeroNfe: Math.max(atual.ultimoNumeroNfe, numero),
+      },
+      contaId,
+    )
   }
-  return atualizarConfiguracaoEmissor({
-    serieMdfe: serie,
-    ultimoNumeroMdfe: Math.max(atual.ultimoNumeroMdfe, numero),
-  })
+  return atualizarConfiguracaoEmissor(
+    {
+      serieMdfe: serie,
+      ultimoNumeroMdfe: Math.max(atual.ultimoNumeroMdfe, numero),
+    },
+    contaId,
+  )
 }
 
 /** Avança o último número da série após rejeição por duplicidade (204/539). */
-export async function avancarNumeroAposDuplicidade(tipo: 'nfe' | 'mdfe', serie: number, numeroUsado: number) {
-  return confirmarNumeroAutorizado(tipo, serie, numeroUsado)
+export async function avancarNumeroAposDuplicidade(
+  tipo: 'nfe' | 'mdfe',
+  serie: number,
+  numeroUsado: number,
+  contaId?: string | null,
+) {
+  return confirmarNumeroAutorizado(tipo, serie, numeroUsado, contaId)
 }

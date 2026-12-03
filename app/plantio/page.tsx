@@ -15,6 +15,7 @@ import {
 } from '@/components/cadastro-ui'
 
 import { ApuracaoPainelSafra } from '@/components/plantio/apuracao-painel'
+import { InputDataBR } from '@/components/padrao'
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
 import {
   CULTURAS,
@@ -29,6 +30,7 @@ import {
   type MetricasPlantio,
   type SafraDto,
 } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 const metricasVazias: MetricasPlantio = {
   safrasAtivas: 0,
@@ -66,7 +68,7 @@ export default function PlantioPage() {
         fetch('/api/plantio/safras', { cache: 'no-store' }),
         fetch('/api/plantio/apuracao', { cache: 'no-store' }),
       ])
-      if (!res.ok) throw new Error('Não foi possível carregar as safras.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível carregar as safras.'))
       const dado = (await res.json()) as { safras: SafraDto[]; metricas: MetricasPlantio }
       setSafras(dado.safras || [])
       setMetricas(dado.metricas || metricasVazias)
@@ -123,7 +125,11 @@ export default function PlantioPage() {
         body: JSON.stringify(corpo),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar a safra.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar a safra.')),
+        )
+      }
       setAberto(false)
       avisar(editando ? 'Safra atualizada.' : 'Safra cadastrada.')
       await carregar()
@@ -139,7 +145,11 @@ export default function PlantioPage() {
     try {
       const res = await fetch(`/api/plantio/safras?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')),
+        )
+      }
       avisar('Safra excluída.')
       await carregar()
     } catch (error) {
@@ -267,20 +277,19 @@ export default function PlantioPage() {
                 <span className="text-sm font-semibold text-foreground">
                   Data início <span className="text-destructive">*</span>
                 </span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.dataInicio}
-                  onChange={(event) => setForm((atual) => ({ ...atual, dataInicio: event.target.value }))}
-                  className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:border-primary ${erros && !form.dataInicio ? 'border-destructive' : 'border-input'}`}
+                  onChange={(dataInicio) => setForm((atual) => ({ ...atual, dataInicio }))}
+                  className="mt-1.5"
+                  error={erros && !form.dataInicio}
                 />
               </label>
               <label className="block">
                 <span className="text-sm font-semibold text-foreground">Data fim estimada</span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.dataFim}
-                  onChange={(event) => setForm((atual) => ({ ...atual, dataFim: event.target.value }))}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                  onChange={(dataFim) => setForm((atual) => ({ ...atual, dataFim }))}
+                  className="mt-1.5"
                 />
               </label>
             </div>

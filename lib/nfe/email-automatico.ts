@@ -25,6 +25,8 @@ export type PedidoEmailSefaz = {
   /** E-mails extras (ex.: transportador). */
   copias?: string[]
   smtp: SmtpPedido
+  /** Conta ativa (contador e-mail isolado). */
+  contaId?: string
 }
 
 function emailValido(valor: string) {
@@ -47,7 +49,7 @@ export async function enviarDanfeAutorizadoPorEmail(pedido: PedidoEmailSefaz) {
   const xml = pedido.xml.trim()
   if (!xml.includes('<')) throw new Error('Informe o XML autorizado da NF-e.')
 
-  const config = await obterConfiguracaoEmissor()
+  const config = await obterConfiguracaoEmissor(pedido.contaId)
   const destino = unicos([
     ...pedido.destinatarios,
     ...(pedido.copias || []),

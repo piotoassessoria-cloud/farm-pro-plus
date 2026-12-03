@@ -17,11 +17,13 @@ import {
   RowIconActions,
   Toast,
 } from '@/components/cadastro-ui'
+import { InputDataBR } from '@/components/padrao'
 import { FormField } from '@/components/ui/form-field'
 import { CategoriaRapidoModal, MotoristaRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
 import { SelectComMais } from '@/components/select-com-mais'
 import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
 import {
   SISTEMAS_PREVENTIVA,
@@ -114,7 +116,7 @@ export default function TransportesCustosPage() {
         fetch('/api/cadastros/centros-custo?tipo=FAZENDA&ativos=1', { cache: 'no-store' }),
         fetch('/api/plantio/safras', { cache: 'no-store' }),
       ])
-      if (!resD.ok) throw new Error('Não foi possível carregar custos.')
+      if (!resD.ok) throw new Error(await mensagemErroResposta(resD, 'Não foi possível carregar custos.'))
       const dado = (await resD.json()) as { despesas: DespesaTransporteDto[] }
       setDespesas(dado.despesas || [])
       if (resA.ok) {
@@ -291,7 +293,9 @@ export default function TransportesCustosPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao gravar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao gravar.')))
+      }
       setAberto(false)
       let msgSync = ''
       if (!editando && ehPneus) {
@@ -315,7 +319,9 @@ export default function TransportesCustosPage() {
     try {
       const res = await fetch(`/api/transportes/despesas?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('Excluído.')
       await carregar()
     } catch (error) {
@@ -524,11 +530,10 @@ export default function TransportesCustosPage() {
               <span className="text-sm font-semibold">
                 Data <span className="text-destructive">*</span>
               </span>
-              <input
-                type="date"
+              <InputDataBR
                 value={form.data}
-                onChange={(e) => setForm((f) => ({ ...f, data: e.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                onChange={(data) => setForm((f) => ({ ...f, data }))}
+                className="mt-1.5"
               />
             </label>
             <SelectComMais
@@ -583,11 +588,10 @@ export default function TransportesCustosPage() {
             {ehBateria ? (
               <label className="block">
                 <span className="text-sm font-semibold">Validade</span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.validadeEm}
-                  onChange={(e) => setForm((f) => ({ ...f, validadeEm: e.target.value }))}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                  onChange={(validadeEm) => setForm((f) => ({ ...f, validadeEm }))}
+                  className="mt-1.5"
                 />
               </label>
             ) : ehManutencao || ehPneus ? (

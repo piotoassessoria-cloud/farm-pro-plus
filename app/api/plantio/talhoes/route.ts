@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { excluirTalhao, listarTalhoes, upsertTalhao } from '@/lib/persistencia-modulos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -25,10 +26,10 @@ export async function POST(request: Request) {
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (!dado?.nome || !dado?.propriedadeId || !dado?.safraId || dado?.areaHectares == null) {
-    return Response.json({ ok: false, erro: 'Informe nome, área, propriedade e safra.' }, { status: 400 })
+    return jsonErro(400, 'Informe nome, área, propriedade e safra.')
   }
 
   const { prisma } = await import('@/lib/db')
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     where: { id: String(dado.safraId), contaId: gate.contaId },
   })
   if (!safra) {
-    return Response.json({ ok: false, erro: 'Safra não encontrada nesta conta.' }, { status: 404 })
+    return jsonErro(404, 'Safra não encontrada nesta conta.')
   }
 
   try {
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar talhão.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
@@ -60,20 +61,20 @@ export async function DELETE(request: Request) {
 
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id do talhão.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id do talhão.')
 
   const { prisma } = await import('@/lib/db')
   const talhao = await prisma.talhao.findFirst({
     where: { id, safra: { contaId: gate.contaId } },
     select: { id: true },
   })
-  if (!talhao) return Response.json({ ok: false, erro: 'Talhão não encontrado.' }, { status: 404 })
+  if (!talhao) return jsonErro(404, 'Talhão não encontrado.')
 
   try {
     await excluirTalhao(id)
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir talhão.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

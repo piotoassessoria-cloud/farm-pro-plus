@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Loader2 } from 'lucide-react'
-import { PageShell, PageTitle, Panel, Toast } from '@/components/cadastro-ui'
+import { PageShell, Panel, Toast } from '@/components/cadastro-ui'
+import { InputDataBR, PageHeader } from '@/components/padrao'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
+import { mensagemErroResposta } from '@/lib/api-cliente'
 import { formatBRL } from '@/lib/plantio'
 import {
   CATEGORIAS_DESPESA_TRANSPORTE,
@@ -85,7 +87,7 @@ export default function TransportesDashboardPage() {
         fetch('/api/transportes/veiculos', { cache: 'no-store' }),
         fetch('/api/transportes/motoristas', { cache: 'no-store' }),
       ])
-      if (!resDash.ok) throw new Error('Não foi possível carregar o dashboard.')
+      if (!resDash.ok) throw new Error(await mensagemErroResposta(resDash, 'Não foi possível carregar o dashboard.'))
       const dado = (await resDash.json()) as { resumo: DashboardTransportesDto }
       setResumo({ ...resumoVazio, ...(dado.resumo || {}), abastecimento: { ...resumoVazio.abastecimento, ...(dado.resumo?.abastecimento || {}) } })
       if (resVeic.ok) {
@@ -195,7 +197,10 @@ export default function TransportesDashboardPage() {
 
   return (
     <PageShell>
-      <PageTitle>Dashboard de Transportes</PageTitle>
+      <PageHeader
+        title="Transportes"
+        description="Painel da frota: fretes, custos, consumo e alertas da conta ativa."
+      />
       <TransportesSubnav />
 
       <Panel>
@@ -206,21 +211,15 @@ export default function TransportesDashboardPage() {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <label className="block">
             <span className="text-sm font-semibold">De</span>
-            <input
-              type="date"
-              value={de}
-              onChange={(e) => setDe(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
-            />
+            <div className="mt-1.5">
+              <InputDataBR value={de} onChange={setDe} />
+            </div>
           </label>
           <label className="block">
             <span className="text-sm font-semibold">Até</span>
-            <input
-              type="date"
-              value={ate}
-              onChange={(e) => setAte(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
-            />
+            <div className="mt-1.5">
+              <InputDataBR value={ate} onChange={setAte} />
+            </div>
           </label>
           <label className="block">
             <span className="text-sm font-semibold">Veículo</span>

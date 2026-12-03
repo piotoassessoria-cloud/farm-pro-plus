@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next'
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'AgroNota ERP',
-    short_name: 'AgroNota',
+    name: 'Farm Pro +',
+    short_name: 'Farm Pro+',
     description: 'ERP e emissor de NF-e para produtor rural',
     start_url: '/',
     scope: '/',

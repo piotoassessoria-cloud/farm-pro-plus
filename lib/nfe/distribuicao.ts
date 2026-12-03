@@ -97,7 +97,9 @@ export async function consultarDistribuicao(pedido: PedidoDistribuicao): Promise
     const cStat = texto(resposta, 'cStat')
     const xMotivo = texto(resposta, 'xMotivo') || texto(resposta, 'Reason') || texto(resposta, 'faultstring') || 'A SEFAZ respondeu sem motivo.'
     const ultNSU = nsu(texto(resposta, 'ultNSU') || pedido.ultNSU || '')
-    const maxNSU = nsu(texto(resposta, 'maxNSU') || ultNSU)
+    // maxNSU "000…0" da SEFAZ (ex.: em 656) não pode zerar o progresso — usa ultNSU.
+    const maxLido = nsu(texto(resposta, 'maxNSU') || '')
+    const maxNSU = Number(maxLido) > 0 ? maxLido : ultNSU
     const lidos = cStat === '138' ? lerDocumentos(resposta, documento) : { documentos: [], docsZip: 0, docsIgnorados: 0 }
     const ok = cStat === '138' || cStat === '137'
     return {

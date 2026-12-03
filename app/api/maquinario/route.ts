@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { excluirMaquina, listarMaquinas, upsertMaquina } from '@/lib/maquinario'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -16,7 +17,7 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   const dado = (corpo.dado && typeof corpo.dado === 'object' ? corpo.dado : corpo) as Record<
     string,
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }
 
@@ -57,13 +58,13 @@ export async function DELETE(request: Request) {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
   const id = new URL(request.url).searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id.')
   try {
     await excluirMaquina(id, gate.contaId)
     const itens = await listarMaquinas(gate.contaId)
     return Response.json({ ok: true, itens })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Field, PageTitle, Panel, Toast } from '@/components/cadastro-ui'
 import { recarregarDadosLocais } from '@/lib/dados-locais'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { gravarItem, lerItem, lerSessao, sincronizarEmails } from '@/lib/sessao'
 
 const KEY = 'conta_empresa'
@@ -126,7 +127,7 @@ export function MinhaContaScreen() {
         </Panel>
       ) : aba === 'plano' ? (
         <Panel>
-          <p className="text-sm text-[#5b625f]">Plano AgroNota ativo para esta conta.</p>
+          <p className="text-sm text-[#5b625f]">Plano Farm Pro + ativo para esta conta.</p>
         </Panel>
       ) : (
         <Panel>
@@ -145,7 +146,9 @@ export function MinhaContaScreen() {
                 void (async () => {
                   try {
                     const res = await fetch('/api/backup', { cache: 'no-store' })
-                    if (!res.ok) throw new Error('Não foi possível exportar o backup.')
+                    if (!res.ok) {
+                      throw new Error(await mensagemErroResposta(res, 'Não foi possível exportar o backup.'))
+                    }
                     const backup = await res.json()
                     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
                     const url = URL.createObjectURL(blob)
@@ -153,7 +156,7 @@ export function MinhaContaScreen() {
                     const data = new Date()
                     const carimbo = `${data.getFullYear()}${String(data.getMonth() + 1).padStart(2, '0')}${String(data.getDate()).padStart(2, '0')}`
                     a.href = url
-                    a.download = `agronota-sqlite-${carimbo}.json`
+                    a.download = `farmpro-sqlite-${carimbo}.json`
                     a.click()
                     URL.revokeObjectURL(url)
                     setBackupErro(false)
@@ -193,9 +196,14 @@ export function MinhaContaScreen() {
                         body: JSON.stringify(backup),
                       })
                       const dado = (await res.json().catch(() => null)) as { ok?: boolean; erro?: string } | null
-                      if (!res.ok || !dado?.ok) throw new Error(dado?.erro || 'Não foi possível restaurar.')
+                      if (!res.ok || dado?.ok === false) {
+                        throw new Error(
+                          mensagemDePayload(dado) ||
+                            (await mensagemErroResposta(res, 'Não foi possível restaurar.')),
+                        )
+                      }
                       await recarregarDadosLocais()
-                      window.dispatchEvent(new Event('agronota:notas-atualizadas'))
+                      window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
                       setBackupErro(false)
                       setBackupAviso('Backup restaurado no banco local.')
                       setToast({ text: 'Backup importado.', tick: Date.now() })
@@ -238,7 +246,7 @@ export function IndiqueScreen() {
         <button
           type="button"
           onClick={() => {
-            const link = `https://agronota.app/indique/${codigo}`
+            const link = `https://farmpro.app/indique/${codigo}`
             void navigator.clipboard.writeText(link).catch(() => undefined)
             setCopiado(true)
           }}
@@ -248,7 +256,7 @@ export function IndiqueScreen() {
         </button>
         {copiado && (
           <p className="mt-4 text-sm text-[#1a8f40]">
-            Link copiado: https://agronota.app/indique/{codigo}
+            Link copiado: https://farmpro.app/indique/{codigo}
           </p>
         )}
       </Panel>

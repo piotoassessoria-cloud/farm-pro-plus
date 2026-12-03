@@ -1,9 +1,10 @@
 import { prisma } from '@/lib/db'
 import { idCentroPorOperacao } from '@/lib/centros-custo'
+import { ORIGEM, deletePorOrigem, upsertPorOrigem } from '@/lib/lancamentos-sync'
 import { dataCalendarioOuAgora } from '@/lib/plantio'
 
 const SACA_KG = 60
-export const ORIGEM_FIN_OPERACAO = 'REGISTRO_OPERACAO'
+export const ORIGEM_FIN_OPERACAO = ORIGEM.REGISTRO_OPERACAO
 
 function idNovo() {
   return crypto.randomUUID()
@@ -167,9 +168,15 @@ async function estornarMovimentacoesDaOperacao(tx: Tx, operacaoId: string) {
     }
   }
   await tx.movimentacaoEstoque.deleteMany({ where: { registroOperacaoId: operacaoId } })
-  await tx.lancamentoFinanceiro.deleteMany({
-    where: { origemTipo: ORIGEM_FIN_OPERACAO, origemId: operacaoId },
+  const op = await tx.registroOperacao.findUnique({
+    where: { id: operacaoId },
+    select: { safra: { select: { contaId: true } } },
   })
+  const contaId = op?.safra?.contaId
+  if (!contaId) {
+    throw new Error('Não foi possível resolver a conta da operação para estornar o financeiro.')
+  }
+  await deletePorOrigem({ contaId, origemTipo: ORIGEM_FIN_OPERACAO, origemId: operacaoId }, tx)
 }
 
 async function aplicarSaidasInsumos(
@@ -181,10 +188,15 @@ async function aplicarSaidasInsumos(
   tipoOperacao: string,
   dataOperacao: Date,
   resolvidos: InsumoResolvido[],
+  centroCustoIdPre?: string | null,
 ) {
   let custoTotal = 0
   const movimentacoes = []
-  const centroCustoId = await idCentroPorOperacao(contaId, tipoOperacao)
+  // Preferir centro já resolvido fora da tx (SQLite: evita prisma global + write lock).
+  const centroCustoId =
+    centroCustoIdPre !== undefined
+      ? centroCustoIdPre
+      : await idCentroPorOperacao(contaId, tipoOperacao)
 
   for (const r of resolvidos) {
     const mov = await tx.movimentacaoEstoque.create({
@@ -212,21 +224,22 @@ async function aplicarSaidasInsumos(
   let lancamentoId: string | null = null
   if (custoTotal > 0) {
     const nomes = resolvidos.map((r) => r.nome).join(', ')
-    const lancamento = await tx.lancamentoFinanceiro.create({
-      data: {
-        id: idNovo(),
+    const lancamento = await upsertPorOrigem(
+      {
+        contaId,
+        origemTipo: ORIGEM_FIN_OPERACAO,
+        origemId: operacaoId,
         descricao: `${tipoOperacao} — ${nomes}`,
         tipo: 'PAGAR',
         categoria: categoriaFinanceira(tipoOperacao),
         valor: custoTotal,
         dataVencimento: dataOperacao,
         status: 'PENDENTE',
-        origemTipo: ORIGEM_FIN_OPERACAO,
-        origemId: operacaoId,
+        dataPagamento: null,
         centroCustoId,
-        contaId,
       },
-    })
+      tx,
+    )
     lancamentoId = lancamento.id
   }
 
@@ -259,62 +272,68 @@ export async function registrarOperacaoComBaixa(dado: {
           ]
         : []
 
-  return prisma.$transaction(async (tx) => {
-    const safra = await tx.safra.findFirst({
-      where: { id: dado.safraId, contaId: dado.contaId },
-    })
-    if (!safra) throw new Error('Safra não encontrada nesta conta.')
+  const centroCustoId = await idCentroPorOperacao(dado.contaId, dado.tipoOperacao)
 
-    const talhao = await tx.talhao.findUnique({ where: { id: dado.talhaoId } })
-    if (!talhao) throw new Error('Talhão não encontrado.')
-    if (talhao.safraId !== dado.safraId) throw new Error('O talhão não pertence à safra selecionada.')
+  return prisma.$transaction(
+    async (tx) => {
+      const safra = await tx.safra.findFirst({
+        where: { id: dado.safraId, contaId: dado.contaId },
+      })
+      if (!safra) throw new Error('Safra não encontrada nesta conta.')
 
-    const resolvidos = await resolverInsumos(
-      tx,
-      insumos,
-      talhao.areaHectares,
-      dado.contaId,
-      Boolean(dado.permitirSaldoNegativo),
-    )
+      const talhao = await tx.talhao.findUnique({ where: { id: dado.talhaoId } })
+      if (!talhao) throw new Error('Talhão não encontrado.')
+      if (talhao.safraId !== dado.safraId) throw new Error('O talhão não pertence à safra selecionada.')
 
-    const operacaoId = idNovo()
-    const dataOp = dataCalendarioOuAgora(dado.dataOperacao)
-    const operacao = await tx.registroOperacao.create({
-      data: {
-        id: operacaoId,
-        safraId: dado.safraId,
-        talhaoId: dado.talhaoId,
-        tipoOperacao: dado.tipoOperacao,
-        dataOperacao: dataOp,
-        observacao: dado.observacao || null,
-      },
-    })
+      const resolvidos = await resolverInsumos(
+        tx,
+        insumos,
+        talhao.areaHectares,
+        dado.contaId,
+        Boolean(dado.permitirSaldoNegativo),
+      )
 
-    const aplicado = await aplicarSaidasInsumos(
-      tx,
-      operacao.id,
-      dado.contaId,
-      dado.safraId,
-      dado.talhaoId,
-      dado.tipoOperacao,
-      dataOp,
-      resolvidos,
-    )
+      const operacaoId = idNovo()
+      const dataOp = dataCalendarioOuAgora(dado.dataOperacao)
+      const operacao = await tx.registroOperacao.create({
+        data: {
+          id: operacaoId,
+          safraId: dado.safraId,
+          talhaoId: dado.talhaoId,
+          tipoOperacao: dado.tipoOperacao,
+          dataOperacao: dataOp,
+          observacao: dado.observacao || null,
+        },
+      })
 
-    const primeiro = resolvidos[0]
-    return {
-      operacao,
-      movimentacoes: aplicado.movimentacoes,
-      movimentacao: aplicado.movimentacoes[0] || null,
-      insumos: resolvidos,
-      saldoRestante: primeiro?.saldoDepois ?? 0,
-      dosePorHectare: primeiro?.dosePorHectare ?? 0,
-      custoOperacao: aplicado.custoTotal,
-      lancamentoId: aplicado.lancamentoId,
-      saldoBaixo: resolvidos.some((r) => r.saldoDepois <= Math.max(r.saldoAntes * 0.1, r.quantidade)),
-      saldoNegativo: resolvidos.some((r) => r.saldoDepois < -1e-9),
-    }
-  })
+      const aplicado = await aplicarSaidasInsumos(
+        tx,
+        operacao.id,
+        dado.contaId,
+        dado.safraId,
+        dado.talhaoId,
+        dado.tipoOperacao,
+        dataOp,
+        resolvidos,
+        centroCustoId,
+      )
+
+      const primeiro = resolvidos[0]
+      return {
+        operacao,
+        movimentacoes: aplicado.movimentacoes,
+        movimentacao: aplicado.movimentacoes[0] || null,
+        insumos: resolvidos,
+        saldoRestante: primeiro?.saldoDepois ?? 0,
+        dosePorHectare: primeiro?.dosePorHectare ?? 0,
+        custoOperacao: aplicado.custoTotal,
+        lancamentoId: aplicado.lancamentoId,
+        saldoBaixo: resolvidos.some((r) => r.saldoDepois <= Math.max(r.saldoAntes * 0.1, r.quantidade)),
+        saldoNegativo: resolvidos.some((r) => r.saldoDepois < -1e-9),
+      }
+    },
+    { timeout: 20000 },
+  )
 }
 
 export async function atualizarOperacaoComBaixa(dado: {
@@ -328,66 +347,72 @@ export async function atualizarOperacaoComBaixa(dado: {
   insumos: InsumoOperacaoInput[]
   permitirSaldoNegativo?: boolean
 }) {
-  return prisma.$transaction(async (tx) => {
-    const existente = await tx.registroOperacao.findFirst({
-      where: { id: dado.id, safra: { contaId: dado.contaId } },
-    })
-    if (!existente) throw new Error('Operação não encontrada.')
-    if (existente.tipoOperacao === 'COLHEITA') {
-      throw new Error('Edite colheitas pela tela de Colheita.')
-    }
+  const centroCustoId = await idCentroPorOperacao(dado.contaId, dado.tipoOperacao)
 
-    await estornarMovimentacoesDaOperacao(tx, dado.id)
+  return prisma.$transaction(
+    async (tx) => {
+      const existente = await tx.registroOperacao.findFirst({
+        where: { id: dado.id, safra: { contaId: dado.contaId } },
+      })
+      if (!existente) throw new Error('Operação não encontrada.')
+      if (existente.tipoOperacao === 'COLHEITA') {
+        throw new Error('Edite colheitas pela tela de Colheita.')
+      }
 
-    const safra = await tx.safra.findFirst({
-      where: { id: dado.safraId, contaId: dado.contaId },
-    })
-    if (!safra) throw new Error('Safra não encontrada nesta conta.')
+      await estornarMovimentacoesDaOperacao(tx, dado.id)
 
-    const talhao = await tx.talhao.findUnique({ where: { id: dado.talhaoId } })
-    if (!talhao) throw new Error('Talhão não encontrado.')
-    if (talhao.safraId !== dado.safraId) throw new Error('O talhão não pertence à safra selecionada.')
+      const safra = await tx.safra.findFirst({
+        where: { id: dado.safraId, contaId: dado.contaId },
+      })
+      if (!safra) throw new Error('Safra não encontrada nesta conta.')
 
-    const resolvidos = await resolverInsumos(
-      tx,
-      dado.insumos,
-      talhao.areaHectares,
-      dado.contaId,
-      Boolean(dado.permitirSaldoNegativo),
-    )
+      const talhao = await tx.talhao.findUnique({ where: { id: dado.talhaoId } })
+      if (!talhao) throw new Error('Talhão não encontrado.')
+      if (talhao.safraId !== dado.safraId) throw new Error('O talhão não pertence à safra selecionada.')
 
-    const dataOp = dataCalendarioOuAgora(dado.dataOperacao)
-    const operacao = await tx.registroOperacao.update({
-      where: { id: dado.id },
-      data: {
-        safraId: dado.safraId,
-        talhaoId: dado.talhaoId,
-        tipoOperacao: dado.tipoOperacao,
-        dataOperacao: dataOp,
-        observacao: dado.observacao || null,
-      },
-    })
+      const resolvidos = await resolverInsumos(
+        tx,
+        dado.insumos,
+        talhao.areaHectares,
+        dado.contaId,
+        Boolean(dado.permitirSaldoNegativo),
+      )
 
-    const aplicado = await aplicarSaidasInsumos(
-      tx,
-      operacao.id,
-      dado.contaId,
-      dado.safraId,
-      dado.talhaoId,
-      dado.tipoOperacao,
-      dataOp,
-      resolvidos,
-    )
+      const dataOp = dataCalendarioOuAgora(dado.dataOperacao)
+      const operacao = await tx.registroOperacao.update({
+        where: { id: dado.id },
+        data: {
+          safraId: dado.safraId,
+          talhaoId: dado.talhaoId,
+          tipoOperacao: dado.tipoOperacao,
+          dataOperacao: dataOp,
+          observacao: dado.observacao || null,
+        },
+      })
 
-    return {
-      operacao,
-      movimentacoes: aplicado.movimentacoes,
-      insumos: resolvidos,
-      custoOperacao: aplicado.custoTotal,
-      lancamentoId: aplicado.lancamentoId,
-      saldoNegativo: resolvidos.some((r) => r.saldoDepois < -1e-9),
-    }
-  })
+      const aplicado = await aplicarSaidasInsumos(
+        tx,
+        operacao.id,
+        dado.contaId,
+        dado.safraId,
+        dado.talhaoId,
+        dado.tipoOperacao,
+        dataOp,
+        resolvidos,
+        centroCustoId,
+      )
+
+      return {
+        operacao,
+        movimentacoes: aplicado.movimentacoes,
+        insumos: resolvidos,
+        custoOperacao: aplicado.custoTotal,
+        lancamentoId: aplicado.lancamentoId,
+        saldoNegativo: resolvidos.some((r) => r.saldoDepois < -1e-9),
+      }
+    },
+    { timeout: 20000 },
+  )
 }
 
 export async function registrarColheita(dado: {
@@ -498,20 +523,21 @@ export async function registrarColheita(dado: {
 
       const valorTotal = quantidade * vu
       if (valorTotal > 0) {
-        const lancamento = await tx.lancamentoFinanceiro.create({
-          data: {
-            id: idNovo(),
+        const lancamento = await upsertPorOrigem(
+          {
+            contaId: dado.contaId,
+            origemTipo: ORIGEM_FIN_OPERACAO,
+            origemId: operacao.id,
             descricao: `Colheita ${safra.cultura} — ${safra.nome} / ${talhao.nome}`,
             tipo: 'RECEBER',
             categoria: 'VENDA_GRAOS',
             valor: valorTotal,
             dataVencimento: dataCalendarioOuAgora(dado.dataOperacao),
             status: 'PENDENTE',
-            origemTipo: ORIGEM_FIN_OPERACAO,
-            origemId: operacao.id,
-            contaId: dado.contaId,
+            dataPagamento: null,
           },
-        })
+          tx,
+        )
         lancamentoId = lancamento.id
       }
     }

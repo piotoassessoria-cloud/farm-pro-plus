@@ -11,7 +11,7 @@ export function PageShell({
   return (
     <main
       className={cn(
-        'mx-auto w-full min-w-0 max-w-none space-y-4 overflow-x-clip bg-[#f4f6f5] p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:space-y-6 sm:bg-transparent sm:px-3 sm:py-4 md:px-4 md:py-6',
+        'mx-auto w-full min-w-0 max-w-none space-y-4 overflow-x-hidden bg-[#f4f6f5] p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:space-y-6 sm:bg-transparent sm:px-3 sm:py-4 md:px-4 md:py-6',
         className,
       )}
     >

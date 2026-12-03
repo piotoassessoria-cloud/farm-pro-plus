@@ -13,11 +13,13 @@ import {
   PrimaryButton,
   Toast,
 } from '@/components/cadastro-ui'
+import { InputDataBR } from '@/components/padrao'
 import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
 import { formatDataBr, paraInputDate } from '@/lib/plantio'
 import { UFS_BRASIL, nomeArquivoCurto, type AetEstadualDto } from '@/lib/conjunto-aet'
 import type { DocumentoFrotaDto, MotoristaDto, VeiculoDto } from '@/lib/transportes'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type FormConjunto = {
   motoristaId: string
@@ -83,7 +85,7 @@ export default function TransportesDocumentosPage() {
         fetch('/api/transportes/veiculos', { cache: 'no-store' }),
         fetch('/api/transportes/motoristas', { cache: 'no-store' }),
       ])
-      if (!resD.ok) throw new Error('Não foi possível carregar documentos.')
+      if (!resD.ok) throw new Error(await mensagemErroResposta(resD, 'Não foi possível carregar documentos.'))
       const dado = (await resD.json()) as { documentos: DocumentoFrotaDto[] }
       setDocumentos(dado.documentos || [])
       if (resV.ok) {
@@ -95,7 +97,7 @@ export default function TransportesDocumentosPage() {
         setMotoristas(m.motoristas || [])
       }
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao carregar.')
+      avisar(mensagemErroCatch(error, 'Falha ao carregar.'))
     } finally {
       setCarregando(false)
     }
@@ -195,7 +197,9 @@ export default function TransportesDocumentosPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao gravar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao gravar.')))
+      }
       setAberto(false)
       avisar(editando ? 'Conjunto atualizado.' : 'Conjunto cadastrado.')
       await carregar()
@@ -213,7 +217,9 @@ export default function TransportesDocumentosPage() {
         method: 'DELETE',
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('Excluído.')
       await carregar()
     } catch (error) {
@@ -458,11 +464,10 @@ export default function TransportesDocumentosPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
                   <span className="text-sm font-semibold">Vencimento (dd/mm/aaaa)</span>
-                  <input
-                    type="date"
+                  <InputDataBR
                     value={form.vencimentoAetFed}
-                    onChange={(e) => setForm((f) => ({ ...f, vencimentoAetFed: e.target.value }))}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                    onChange={(vencimentoAetFed) => setForm((f) => ({ ...f, vencimentoAetFed }))}
+                    className="mt-1.5"
                   />
                 </label>
                 <ArquivoLocalField
@@ -527,18 +532,17 @@ export default function TransportesDocumentosPage() {
                     </label>
                     <label className="block">
                       <span className="text-xs font-semibold">Vencimento</span>
-                      <input
-                        type="date"
+                      <InputDataBR
                         value={aet.vencimento || ''}
-                        onChange={(e) =>
+                        onChange={(vencimento) =>
                           setForm((f) => ({
                             ...f,
                             aetsEstaduais: f.aetsEstaduais.map((x, i) =>
-                              i === idx ? { ...x, vencimento: e.target.value } : x,
+                              i === idx ? { ...x, vencimento } : x,
                             ),
                           }))
                         }
-                        className="mt-1 h-10 w-full rounded-lg border border-input bg-card px-2 text-sm"
+                        className="mt-1 h-10"
                       />
                     </label>
                     <ArquivoLocalField
@@ -585,13 +589,12 @@ export default function TransportesDocumentosPage() {
                 />
                 <label className="block">
                   <span className="text-sm font-semibold">Vencimento</span>
-                  <input
-                    type="date"
+                  <InputDataBR
                     value={form.apoliceSeguroVencimento}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, apoliceSeguroVencimento: e.target.value }))
+                    onChange={(apoliceSeguroVencimento) =>
+                      setForm((f) => ({ ...f, apoliceSeguroVencimento }))
                     }
-                    className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                    className="mt-1.5"
                   />
                 </label>
                 <ArquivoLocalField

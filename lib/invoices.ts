@@ -46,6 +46,10 @@ export interface Invoice {
   situacao: InvoiceStatus
   transporte: ShippingStatus
   origem: 'produtor' | 'contra'
+  /** 55 = NF-e, 57 = CT-e */
+  modeloDocumento?: '55' | '57'
+  percursoCte?: string
+  placaCte?: string
 }
 
 export const invoices: Invoice[] = []

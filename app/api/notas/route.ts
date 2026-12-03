@@ -1,6 +1,7 @@
 import { listarNotas, salvarNotas, upsertNota } from '@/lib/persistencia-sqlite'
 import type { NotaFiscalEmitida } from '@/components/nota-fiscal/types'
 import { exigirSessao } from '@/lib/auth'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
@@ -16,9 +17,9 @@ export async function PUT(request: Request) {
   try {
     itens = (await request.json()) as NotaFiscalEmitida[]
   } catch {
-    return Response.json({ erro: 'Lista inválida.' }, { status: 400 })
+    return jsonErro(400, 'Lista inválida.')
   }
-  if (!Array.isArray(itens)) return Response.json({ erro: 'Esperava um array.' }, { status: 400 })
+  if (!Array.isArray(itens)) return jsonErro(400, 'Esperava um array.')
   await salvarNotas(itens, gate.contaId)
   return Response.json({ ok: true, total: itens.length })
 }
@@ -30,9 +31,9 @@ export async function POST(request: Request) {
   try {
     item = (await request.json()) as NotaFiscalEmitida
   } catch {
-    return Response.json({ erro: 'Nota inválida.' }, { status: 400 })
+    return jsonErro(400, 'Nota inválida.')
   }
-  if (!item?.id) return Response.json({ erro: 'A nota precisa de id.' }, { status: 400 })
+  if (!item?.id) return jsonErro(400, 'A nota precisa de id.')
   await upsertNota(item, gate.contaId)
   return Response.json({ ok: true, id: item.id })
 }

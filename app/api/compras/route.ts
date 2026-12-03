@@ -1,38 +1,30 @@
-import { exigirSessao } from '@/lib/auth'
 import { listarPedidosCompra, upsertPedidoCompra } from '@/lib/persistencia-modulos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
-  const pedidos = await listarPedidosCompra(gate.contaId)
+  const pedidos = await listarPedidosCompra()
   return Response.json({ pedidos })
 }
 
 export async function POST(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
-
   let corpo: { entidade?: string; dado?: Record<string, unknown> }
   try {
     corpo = (await request.json()) as { entidade?: string; dado?: Record<string, unknown> }
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (corpo.entidade && corpo.entidade !== 'pedido') {
-    return Response.json({ ok: false, erro: 'Entidade desconhecida.' }, { status: 400 })
+    return jsonErro(400, 'Entidade desconhecida.')
   }
   const dado = corpo.dado ?? (corpo as unknown as Record<string, unknown>)
   if (!dado || typeof dado !== 'object') {
-    return Response.json({ ok: false, erro: 'Informe o pedido.' }, { status: 400 })
+    return jsonErro(400, 'Informe o pedido.')
   }
   try {
-    const item = await upsertPedidoCompra({
-      ...(dado as Parameters<typeof upsertPedidoCompra>[0]),
-      contaId: gate.contaId,
-    })
+    const item = await upsertPedidoCompra(dado as Parameters<typeof upsertPedidoCompra>[0])
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

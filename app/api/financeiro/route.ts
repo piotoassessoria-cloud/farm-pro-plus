@@ -1,5 +1,9 @@
 import { excluirLancamento, listarLancamentos, metricasFinanceiro, upsertLancamento } from '@/lib/persistencia-modulos'
 import { exigirSessao } from '@/lib/auth'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
+import { prisma } from '@/lib/db'
+import { ORIGEM } from '@/lib/lancamentos-sync'
+import type { CteVinculoDto } from '@/lib/financeiro'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -16,7 +20,47 @@ export async function GET(request: Request) {
     if (status && item.status !== status) return false
     return true
   })
-  return Response.json({ lancamentos: filtrados, metricas })
+
+  const cteIds = [
+    ...new Set(
+      filtrados
+        .filter((item) => item.origemTipo === ORIGEM.CTE_IMPORTADO && item.origemId)
+        .map((item) => String(item.origemId)),
+    ),
+  ]
+  const cteMap = new Map<string, CteVinculoDto>()
+  if (cteIds.length > 0) {
+    const ctes = await prisma.cteDocumento.findMany({
+      where: { contaId: gate.contaId, id: { in: cteIds } },
+      select: {
+        id: true,
+        numero: true,
+        serie: true,
+        emitenteNome: true,
+        statusXml: true,
+        xmlOriginal: true,
+      },
+    })
+    for (const cte of ctes) {
+      cteMap.set(cte.id, {
+        id: cte.id,
+        numero: cte.numero,
+        serie: cte.serie,
+        emitenteNome: cte.emitenteNome || '',
+        statusXml: cte.statusXml || 'COM_XML',
+        semXmlTerceiro:
+          cte.statusXml === 'SEM_XML_TERCEIRO' || !String(cte.xmlOriginal || '').trim(),
+      })
+    }
+  }
+
+  const comVinculo = filtrados.map((item) => {
+    if (item.origemTipo !== ORIGEM.CTE_IMPORTADO || !item.origemId) return item
+    const cteVinculo = cteMap.get(String(item.origemId)) || null
+    return { ...item, cteVinculo }
+  })
+
+  return Response.json({ lancamentos: comVinculo, metricas })
 }
 
 export async function POST(request: Request) {
@@ -26,11 +70,11 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   const dado = (corpo.dado && typeof corpo.dado === 'object' ? corpo.dado : corpo) as Record<string, unknown>
   if (!dado?.descricao || !dado?.tipo || !dado?.categoria || dado?.valor == null || !dado?.dataVencimento) {
-    return Response.json({ ok: false, erro: 'Informe descrição, tipo, categoria, valor e vencimento.' }, { status: 400 })
+    return jsonErro(400, 'Informe descrição, tipo, categoria, valor e vencimento.')
   }
   try {
     const item = await upsertLancamento({
@@ -49,8 +93,7 @@ export async function POST(request: Request) {
     })
     return Response.json({ ok: true, item })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return respostaDeErro(error, 'Falha ao gravar.')
   }
 }
 
@@ -62,12 +105,11 @@ export async function DELETE(request: Request) {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
   const id = new URL(request.url).searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id.')
   try {
-    await excluirLancamento(id)
+    await excluirLancamento(id, gate.contaId)
     return Response.json({ ok: true })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return respostaDeErro(error, 'Falha ao excluir.')
   }
 }

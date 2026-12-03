@@ -1,4 +1,6 @@
+import { ACERVO_CFOPS } from '@/lib/acervo-agricola'
 import type { DanfeDados, DanfeParte, DanfeProduto } from '@/lib/danfe-pdf'
+import { descricaoComSerieParaDanfe } from '@/lib/nfe/inf-ad-prod'
 import type { Produto } from '@/components/nota-fiscal/types'
 
 export type DadosXmlNfe = {
@@ -28,6 +30,13 @@ export type DadosXmlNfe = {
   informacoes: string
 }
 
+/** procNFe / NFe completa — não confundir com resNFe (resumo DistDFe). */
+export function xmlNfeCompleto(payload: string | null | undefined) {
+  const xml = String(payload || '')
+  if (!xml.trim()) return false
+  return /<(?:\w+:)?nfeProc\b/i.test(xml) || /<(?:\w+:)?NFe\b/i.test(xml)
+}
+
 export function lerDadosXmlNfe(xml: string): DadosXmlNfe | null {
   if (!xml.trim()) return null
   const ide = bloco(xml, 'ide')
@@ -49,9 +58,11 @@ export function lerDadosXmlNfe(xml: string): DadosXmlNfe | null {
     const valorTotal = Number(texto(prod, 'vProd')) || quantidade * valorUnitario
     const cfop = texto(prod, 'CFOP')
     const cst = texto(imposto, 'CST') || texto(imposto, 'CSOSN') || ''
+    const xProd = texto(prod, 'xProd') || 'Produto'
+    const infAdProd = texto(det, 'infAdProd')
     const item: DanfeProduto = {
       codigo: texto(prod, 'cProd') || String(indice + 1),
-      descricao: texto(prod, 'xProd') || 'Produto',
+      descricao: descricaoComSerieParaDanfe(xProd, null, infAdProd || null),
       ncm: texto(prod, 'NCM'),
       cst,
       cfop,
@@ -134,7 +145,7 @@ export function danfeDeXmlNfe(xml: string): DanfeDados | null {
     chave: dados.chave,
     dataEmissao: dados.dhEmi ? new Date(dados.dhEmi) : new Date(),
     tipo: dados.tipo,
-    natureza: dados.natureza || 'Nota fiscal',
+    natureza: rotuloNatOp(dados.natureza),
     emitente: dados.emitente,
     destinatario: dados.destinatario,
     produtos: dados.produtos,
@@ -201,6 +212,16 @@ function parteXml(blocoXml: string): DanfeParte {
     cep: texto(ender, 'CEP'),
     telefone: texto(ender, 'fone'),
   }
+}
+
+function rotuloNatOp(natureza: string | undefined) {
+  const bruto = String(natureza || '').trim()
+  if (!bruto) return 'Nota fiscal'
+  const codigo = bruto.replace(/\D/g, '')
+  if (codigo.length === 4 && bruto === codigo) {
+    return ACERVO_CFOPS.find((item) => item.codigo === codigo)?.descricao || bruto
+  }
+  return bruto
 }
 
 function textos(xml: string, nome: string): string[] {

@@ -2,8 +2,9 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf
 import bwipjs from 'bwip-js/browser'
 import QRCode from 'qrcode'
 import { formatarDocumento, formatarNumeroNota } from '@/lib/danfe-pdf'
+import { textoPdf } from '@/lib/pdf-texto'
 
-/** Único gerador DAMDFE da AgroNota — consumido por `pdf-do-manifesto.ts`. */
+/** Único gerador DAMDFE do Farm Pro + — consumido por `pdf-do-manifesto.ts`. */
 
 export type DamdfeNota = {
   numero: number
@@ -54,6 +55,8 @@ export type DamdfeDados = {
   apolice: string
   observacoes?: string
   notas: DamdfeNota[]
+  /** Quantidade de CT-e vinculados (modelo 57). */
+  qCte?: number
   homologacao?: boolean
 }
 
@@ -237,7 +240,7 @@ export async function gerarDamdfePdf(dados: DamdfeDados): Promise<Uint8Array> {
   const wPeso = wCte
   const wValor = wCte + 4
   softBlocks(page, font, bold, leftX, y, modalH, GRAY, modalGap, [
-    { w: wCte, fields: [{ label: 'Qtd. CT-e', value: '000' }] },
+    { w: wCte, fields: [{ label: 'Qtd. CT-e', value: String(dados.qCte || 0).padStart(3, '0') }] },
     { w: wNfe, fields: [{ label: 'Qtd. NF-e', value: String(dados.notas.length).padStart(3, '0') }] },
     { w: wPeso, fields: [{ label: 'Peso Total (Kg)', value: fmtPeso(dados.pesoKg) }] },
     { w: wValor, fields: [{ label: 'Valor Total da Carga', value: money(dados.valorCarga) }] },
@@ -401,7 +404,7 @@ export async function gerarDamdfePdf(dados: DamdfeDados): Promise<Uint8Array> {
       .forEach((line, i) => text(page, win(line), M + 2, y - 10 - i * 11, 8, font))
   }
 
-  text(page, win('Emitido por AgroNota'), M, M + 12, 7, font)
+  text(page, win('Emitido por Farm Pro+'), M, M + 12, 7, font)
 
   if (dados.homologacao !== false) {
     const msg = 'EMITIDO EM AMBIENTE DE HOMOLOGAÇÃO - SEM VALOR FISCAL'
@@ -671,10 +674,5 @@ function dig(v: string) {
 }
 
 function win(valor: string): string {
-  return valor
-    .normalize('NFC')
-    .replace(/[–—]/g, '-')
-    .replace(/[“”]/g, '"')
-    .replace(/[’]/g, "'")
-    .replace(/[^\u0020-\u00FF]/g, ' ')
+  return textoPdf(valor)
 }

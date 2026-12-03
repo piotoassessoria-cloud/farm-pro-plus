@@ -5,6 +5,7 @@ import { ChevronDown, Warehouse } from 'lucide-react'
 import { type ContaOpcaoDto, type UsuarioPublico } from '@/lib/auth-client'
 import { definirSessaoLocal, hidratarArmazenamento } from '@/lib/sessao'
 import { hidratarDadosLocais, resetarDadosLocais } from '@/lib/dados-locais'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 export function ContaAtivaSeletor() {
   const [usuario, setUsuario] = useState<UsuarioPublico | null>(null)
@@ -59,16 +60,18 @@ export function ContaAtivaSeletor() {
         usuario?: UsuarioPublico
         erro?: string
       }
-      if (!res.ok || !json.ok || !json.usuario) {
-        throw new Error(json.erro || 'Não foi possível trocar a fazenda.')
+      if (!res.ok || json.ok === false || !json.usuario) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Não foi possível trocar a fazenda.')),
+        )
       }
       definirSessaoLocal(json.usuario)
       setUsuario(json.usuario)
       resetarDadosLocais()
       await hidratarArmazenamento()
       await hidratarDadosLocais()
-      window.dispatchEvent(new Event('agronota:notas-atualizadas'))
-      window.dispatchEvent(new Event('agronota:conta-ativa'))
+      window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
+      window.dispatchEvent(new Event('farmpro:conta-ativa'))
       // Recarrega telas que montaram com a conta anterior.
       window.location.reload()
     } catch {

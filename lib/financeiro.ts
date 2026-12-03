@@ -1,3 +1,12 @@
+export type CteVinculoDto = {
+  id: string
+  numero: number
+  serie: number
+  emitenteNome: string
+  statusXml: string
+  semXmlTerceiro: boolean
+}
+
 export type LancamentoDto = {
   id: string
   descricao: string
@@ -15,6 +24,8 @@ export type LancamentoDto = {
   origemId?: string | null
   cliente?: { id: string; nome: string } | null
   produtor?: { id: string; nome: string } | null
+  /** Presente quando origemTipo = CTE_IMPORTADO e o CT-e existe na mesma conta. */
+  cteVinculo?: CteVinculoDto | null
 }
 
 export type MetricasFinanceiro = {

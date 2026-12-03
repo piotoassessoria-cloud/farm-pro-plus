@@ -36,7 +36,11 @@ import {
   manifestoInconsistente,
   manifestoPodeExcluirLocal,
 } from '@/lib/mdfe/duplicidade'
+import { BotaoExplicarRejeicaoIa } from '@/components/consultor-fiscal/botao-explicar-rejeicao-ia'
+import { CteDetalheDialog } from '@/components/cte-detalhe-dialog'
+import { baixarOuCompartilhar } from '@/lib/arquivo-cliente'
 import { downloadInvoiceXml, formatBRL, situacaoDaNota, type Invoice, type InvoiceStatus } from '@/lib/invoices'
+import type { CteApi } from '@/lib/cte/ui'
 import { gravarConferenciaContra, gravarManifestoContra, type ManifestacaoDestinatario } from '@/lib/notas-contra'
 import { rotuloManifestacao } from '@/lib/nfe/manifestacao-rotulos'
 import { danfeDeXmlNfe, lerDadosXmlNfe } from '@/lib/nfe/xml-nfe-leitura'
@@ -48,7 +52,7 @@ import { dispararEmailAutomaticoPosAutorizacao } from '@/components/nota-fiscal/
 import { pdfDaNota, pdfDeDados, pdfDoXml } from '@/components/nota-fiscal/pdf-da-nota'
 import { pdfDoManifesto } from '@/components/nota-fiscal/pdf-do-manifesto'
 import { enviarPacoteDominioPorEmail } from '@/components/nota-fiscal/enviar-por-email'
-import { aplicarCancelamento, aplicarRetorno, cancelarNota, consultarNota, excluirNotaEmitidaLocal, gravarNota, lerNotasEmitidas, mensagemCancelamento, mensagemConsulta, mensagemSefaz, prepararNota, substituirNotasEmitidas, transmitirNota } from '@/components/nota-fiscal/transmitir'
+import { aplicarCancelamento, aplicarRetorno, cancelarNota, consultarNota, excluirNotaEmitidaLocal, gravarNota, lerNotasEmitidas, mensagemCancelamento, mensagemConsulta, mensagemSefaz, prepararNota, substituirNotasEmitidas, transmitirNotaComRetryDuplicidade } from '@/components/nota-fiscal/transmitir'
 import { exportarXmlDominio } from '@/lib/exportar-xml-dominio'
 import { CancelarDialog } from '@/components/nota-fiscal/cancelar-dialog'
 import { EncerrarManifestoDialog } from '@/components/nota-fiscal/encerrar-manifesto-dialog'
@@ -134,11 +138,24 @@ const mdfeFinalizado: { id: string; label: string; icon: LucideIcon }[] = [
   emailMdfe,
 ]
 
-export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; onChange?: () => void; vazio?: string }) {
+export function InvoicesTable({
+  rows,
+  onChange,
+  vazio,
+  cteIdParaAbrir,
+  onCteDeepLinkConsumido,
+}: {
+  rows: LinhaNota[]
+  onChange?: () => void
+  vazio?: string
+  cteIdParaAbrir?: string | null
+  onCteDeepLinkConsumido?: () => void
+}) {
   const router = useRouter()
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; top: number; left: number } | null>(null)
   const [viewing, setViewing] = useState<Invoice | null>(null)
+  const [cteDetalhe, setCteDetalhe] = useState<CteApi | null>(null)
   const [statusOverride, setStatusOverride] = useState<Record<string, InvoiceStatus>>({})
   const [feedback, setFeedback] = useState<string | null>(null)
   const [feedbackErro, setFeedbackErro] = useState(false)
@@ -168,6 +185,20 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
     setSelected(new Set())
     setMenu(null)
   }, [rows])
+
+  useEffect(() => {
+    if (!cteIdParaAbrir) return
+    const alvo = rows.find((row) => {
+      const detalhe = (row as LinhaNota & { cteDetalhe?: CteApi }).cteDetalhe
+      return detalhe?.id === cteIdParaAbrir || row.id === `cte:${cteIdParaAbrir}`
+    })
+    const detalhe = alvo
+      ? (alvo as LinhaNota & { cteDetalhe?: CteApi }).cteDetalhe
+      : undefined
+    if (!detalhe) return
+    setCteDetalhe(detalhe)
+    onCteDeepLinkConsumido?.()
+  }, [cteIdParaAbrir, rows, onCteDeepLinkConsumido])
 
   useEffect(() => {
     if (!menu) return
@@ -246,6 +277,17 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
   }
 
   async function visualizar(invoice: LinhaNota) {
+    if (invoice.modeloDocumento === '57') {
+      const detalhe = (invoice as LinhaNota & { cteDetalhe?: CteApi }).cteDetalhe
+      if (detalhe) {
+        setCteDetalhe(detalhe)
+        return
+      }
+      if (invoice.xmlContra) {
+        informar('CT-e importado. Use Compartilhar XML para baixar o arquivo.')
+        return
+      }
+    }
     const pedido = ++pedidoPdf.current
     if (invoice.origem === 'contra') {
       if (!invoice.xmlContra) {
@@ -432,6 +474,7 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
   }
 
   async function emitir(invoice: LinhaNota) {
+    if (emitindo) return
     if (!invoice.notaEmitida) {
       informar('Essa nota de exemplo não é transmitida à SEFAZ.', true)
       return
@@ -439,19 +482,34 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
     setEmitindo(true)
     const ambiente = ambienteDaEmissao(invoice.notaEmitida)
     informar(`Transmitindo a nota para a SEFAZ de ${nomeAmbiente(ambiente)}...`)
-    const nota = prepararNota(invoice.notaEmitida)
-    const retorno = await transmitirNota(nota)
-    const atualizada = aplicarRetorno(nota, retorno, ambiente)
-    gravarNota(atualizada)
-    onChange?.()
-    setEmitindo(false)
-    let texto = mensagemSefaz(invoice.numero, retorno, atualizada.ambiente)
-    if (retorno.autorizado && atualizada.ambiente === 'producao') {
-      const email = await dispararEmailAutomaticoPosAutorizacao(atualizada, { emitenteNome: invoice.emitente })
-      if (email.enviado) texto += ` E-mail enviado para ${email.destino?.join(', ')}.`
-      else if (email.aviso) texto += ` ${email.aviso}`
+    try {
+      const { nota: atualizada, retorno } = await transmitirNotaComRetryDuplicidade(
+        invoice.notaEmitida,
+        {
+          onTentativa: ({ tentativa, numero, cStat }) => {
+            informar(
+              `Duplicidade ${cStat} no nº ${numero}. Avançando numeração (tentativa ${tentativa}/3)…`,
+              true,
+            )
+          },
+        },
+      )
+      gravarNota(atualizada)
+      onChange?.()
+      let texto = mensagemSefaz(atualizada.numeroNota, retorno, atualizada.ambiente || ambiente)
+      if (retorno.autorizado && atualizada.ambiente === 'producao') {
+        const email = await dispararEmailAutomaticoPosAutorizacao(atualizada, {
+          emitenteNome: invoice.emitente,
+        })
+        if (email.enviado) texto += ` E-mail enviado para ${email.destino?.join(', ')}.`
+        else if (email.aviso) texto += ` ${email.aviso}`
+      }
+      informar(texto, !retorno.autorizado)
+    } catch (erro) {
+      informar(erro instanceof Error ? erro.message : 'Falha ao transmitir a nota.', true)
+    } finally {
+      setEmitindo(false)
     }
-    informar(texto, !retorno.autorizado)
   }
 
   function runAction(actionId: string, invoice: LinhaNota) {
@@ -525,18 +583,18 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
         void baixarXmlPdfContra(invoice)
         return
       }
-      if (invoice.notaEmitida?.xmlAutorizado) {
-        const blob = new Blob([invoice.notaEmitida.xmlAutorizado], { type: 'application/xml' })
-        const url = URL.createObjectURL(blob)
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = `NFe-${invoice.numero}.xml`
-        anchor.click()
-        URL.revokeObjectURL(url)
-      } else {
-        downloadInvoiceXml(invoice)
-      }
-      informar(`XML da nota ${invoice.numero} descarregado.`)
+      void (async () => {
+        try {
+          if (invoice.notaEmitida) {
+            await baixarPacoteNota(invoice)
+            return
+          }
+          downloadInvoiceXml(invoice)
+          informar(`XML da nota ${invoice.numero} descarregado.`)
+        } catch (erro) {
+          informar(erro instanceof Error ? erro.message : 'Não foi possível baixar o XML/PDF.', true)
+        }
+      })()
       return
     }
     if (actionId === 'cancel') {
@@ -803,25 +861,23 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
       informar('A SEFAZ enviou só o resumo desta nota. O XML completo ainda não veio na distribuição.', true)
       return
     }
-    const blobXml = new Blob([invoice.xmlContra], { type: 'application/xml' })
-    const urlXml = URL.createObjectURL(blobXml)
-    const anchorXml = document.createElement('a')
-    anchorXml.href = urlXml
-    anchorXml.download = `NFe-${invoice.numero}.xml`
-    anchorXml.click()
-    URL.revokeObjectURL(urlXml)
     try {
       const dados = danfeDeXmlNfe(invoice.xmlContra)
-      const arquivo = dados
+      const pdf = dados
         ? await pdfDeDados(dados, `DANFE-${invoice.numero}.pdf`)
         : await pdfDoXml(invoice.xmlContra, `DANFE-${invoice.numero}.pdf`)
-      const urlPdf = URL.createObjectURL(arquivo)
-      const anchorPdf = document.createElement('a')
-      anchorPdf.href = urlPdf
-      anchorPdf.download = `DANFE-${invoice.numero}.pdf`
-      anchorPdf.click()
-      URL.revokeObjectURL(urlPdf)
-      informar(`XML e DANFE da nota ${invoice.numero} descarregados.`)
+      const xml = new File([invoice.xmlContra], `NFe-${invoice.numero}.xml`, { type: 'application/xml' })
+      const resultado = await baixarOuCompartilhar(
+        [xml, pdf],
+        [xml.name, pdf.name],
+        `NF-e ${invoice.serie}/${invoice.numero}`,
+      )
+      if (resultado === 'cancelado') return
+      informar(
+        resultado === 'compartilhado'
+          ? `XML e DANFE da nota ${invoice.numero} prontos para compartilhar/salvar.`
+          : `XML e DANFE da nota ${invoice.numero} descarregados.`,
+      )
     } catch (erro) {
       informar(erro instanceof Error ? erro.message : 'Não foi possível gerar o PDF do DANFE.', true)
     }
@@ -832,22 +888,42 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
       await baixarXmlPdfContra(invoice)
       return
     }
-    const xml = invoice.notaEmitida?.xmlAutorizado
-    if (xml) {
-      const urlXml = URL.createObjectURL(new Blob([xml], { type: 'application/xml' }))
-      const anchorXml = document.createElement('a')
-      anchorXml.href = urlXml
-      anchorXml.download = `NFe-${invoice.numero}.xml`
-      anchorXml.click()
-      URL.revokeObjectURL(urlXml)
+    try {
+      const arquivos: File[] = []
+      const nomes: string[] = []
+      const xml = invoice.notaEmitida?.xmlAutorizado
+      if (xml) {
+        arquivos.push(new File([xml], `NFe-${invoice.numero}.xml`, { type: 'application/xml' }))
+        nomes.push(`NFe-${invoice.numero}.xml`)
+      }
+      if (pdfUrl) {
+        const blob = await fetch(pdfUrl).then((res) => {
+          if (!res.ok) throw new Error('Não consegui ler o PDF gerado.')
+          return res.blob()
+        })
+        arquivos.push(new File([blob], `DANFE-${invoice.numero}.pdf`, { type: 'application/pdf' }))
+        nomes.push(`DANFE-${invoice.numero}.pdf`)
+      } else if (invoice.notaEmitida) {
+        const pdf = await pdfDaNota(invoice.notaEmitida)
+        arquivos.push(pdf)
+        nomes.push(pdf.name || `DANFE-${invoice.numero}.pdf`)
+      }
+      if (arquivos.length === 0) {
+        informar('Não há XML/PDF para baixar nesta nota.', true)
+        return
+      }
+      const resultado = await baixarOuCompartilhar(arquivos, nomes, `NF-e ${invoice.serie}/${invoice.numero}`)
+      if (resultado === 'cancelado') return
+      informar(
+        resultado === 'compartilhado'
+          ? `Arquivos da nota ${invoice.numero} prontos para compartilhar/salvar.`
+          : xml
+            ? `XML e DANFE da nota ${invoice.numero} descarregados.`
+            : `DANFE da nota ${invoice.numero} descarregado.`,
+      )
+    } catch (erro) {
+      informar(erro instanceof Error ? erro.message : 'Não foi possível baixar o XML/PDF.', true)
     }
-    if (pdfUrl) {
-      const anchorPdf = document.createElement('a')
-      anchorPdf.href = pdfUrl
-      anchorPdf.download = `DANFE-${invoice.numero}.pdf`
-      anchorPdf.click()
-    }
-    informar(xml ? `XML e DANFE da nota ${invoice.numero} descarregados.` : `DANFE da nota ${invoice.numero} descarregado.`)
   }
 
   const menuInvoice = rows.find((row) => row.id === menu?.id)
@@ -963,9 +1039,19 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
                           <p className="break-words text-sm font-bold leading-snug text-[#1d201f] [overflow-wrap:anywhere]">
                             {inv.cliente || 'Sem cliente'}
                           </p>
-                          <p className="mt-0.5 text-xs text-[#5b625f]">
-                            {inv.dataEmissao} · {inv.serie} / {inv.numero}
+                          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#5b625f]">
+                            <BadgeModelo modelo={inv.modeloDocumento} />
+                            <span>
+                              {inv.dataEmissao} · {inv.serie} / {inv.numero}
+                            </span>
                           </p>
+                          {inv.modeloDocumento === '57' && (inv.percursoCte || inv.placaCte) ? (
+                            <p className="mt-1 text-[11px] text-[#5b625f]">
+                              {[inv.percursoCte, inv.placaCte ? `Placa ${inv.placaCte}` : '']
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          ) : null}
                         </div>
                         <button
                           type="button"
@@ -1050,19 +1136,19 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
         )}
       </div>
 
-      {/* Web / desktop: tabela — table-fixed para caber sem scroll horizontal */}
-      <div className="hidden max-h-[560px] overflow-x-hidden overflow-y-auto sm:block">
-      <table className="w-full table-fixed border-collapse text-sm">
+      {/* Web / desktop: tabela com scroll horizontal seguro no container */}
+      <div className="hidden max-h-[560px] max-w-full min-w-0 overflow-x-auto overflow-y-auto overscroll-x-contain sm:block">
+      <table className="w-full min-w-[880px] border-collapse text-sm">
         <colgroup>
           <col className="w-10" />
-          <col className="w-[7.5%]" />
-          <col className="w-[9%]" />
-          <col className="w-[14%]" />
-          <col className="w-[14%]" />
-          <col className="w-[10%]" />
-          <col className="w-[9%]" />
+          <col />
+          <col />
+          <col />
+          <col />
+          <col />
+          <col />
           <col className="w-[9.75rem]" />
-          <col className="w-[10%]" />
+          <col />
           <col className="w-11" />
         </colgroup>
         <thead className="sticky top-0 z-10 bg-white">
@@ -1117,8 +1203,16 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
                 <td className="truncate px-2 py-3 tabular-nums" title={inv.dataEmissao}>
                   {inv.dataEmissao}
                 </td>
-                <td className="truncate px-2 py-3 tabular-nums" title={`${inv.serie} / ${inv.numero}`}>
-                  {inv.serie} / {inv.numero}
+                <td className="px-2 py-3 tabular-nums" title={`${inv.serie} / ${inv.numero}`}>
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <BadgeModelo modelo={inv.modeloDocumento} />
+                    <span className="truncate">{inv.serie} / {inv.numero}</span>
+                  </span>
+                  {inv.modeloDocumento === '57' && (inv.percursoCte || inv.placaCte) ? (
+                    <span className="mt-0.5 block truncate text-[11px] text-[#5b625f]">
+                      {[inv.percursoCte, inv.placaCte ? `Placa ${inv.placaCte}` : ''].filter(Boolean).join(' · ')}
+                    </span>
+                  ) : null}
                 </td>
                 <td className="truncate px-2 py-3" title={inv.cliente}>
                   {inv.cliente}
@@ -1254,6 +1348,17 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
             )
           })()}
         </>
+      ) : null}
+
+      {cteDetalhe ? (
+        <CteDetalheDialog
+          cte={cteDetalhe}
+          onClose={() => setCteDetalhe(null)}
+          onAtualizado={(atualizado) => {
+            setCteDetalhe(atualizado)
+            onChange?.()
+          }}
+        />
       ) : null}
 
       <ManifestoDialog
@@ -1484,6 +1589,16 @@ export function InvoicesTable({ rows, onChange, vazio }: { rows: LinhaNota[]; on
                   {[eventos.notaEmitida.cStat, eventos.notaEmitida.motivoSefaz].filter(Boolean).join(' — ')}
                   {eventos.notaEmitida.status === 'REJEITADA' ? ' Edite a nota e retransmita pela ação Emitir.' : ''}
                 </p>
+                {eventos.notaEmitida.status === 'REJEITADA' ||
+                (eventos.notaEmitida.cStat && eventos.notaEmitida.cStat !== '100') ? (
+                  <div className="mt-2">
+                    <BotaoExplicarRejeicaoIa
+                      cStat={eventos.notaEmitida.cStat}
+                      motivo={eventos.notaEmitida.motivoSefaz}
+                      modulo="NFE"
+                    />
+                  </div>
+                ) : null}
               </li>
             )}
           </ul>
@@ -1561,7 +1676,7 @@ function podeMdfe(invoice: LinhaNota) {
   return invoice.situacao === 'Autorizada' || invoice.situacao === 'Autorizada/CC'
 }
 
-/** Menu mobile no formato Agronota: MDFe no meio da lista (após devolver). */
+/** Menu mobile Farm Pro +: MDFe no meio da lista (após devolver). */
 function acoesSheetMobile(invoice: LinhaNota, situacao: InvoiceStatus) {
   const nota = { ...invoice, situacao }
   if (nota.origem === 'contra') {
@@ -1968,6 +2083,21 @@ function Detail({ label, value, className }: { label: string; value: string; cla
       <dt className="text-xs text-[#5b625f]">{label}</dt>
       <dd className="font-medium text-[#1d201f]">{value}</dd>
     </div>
+  )
+}
+
+function BadgeModelo({ modelo }: { modelo?: '55' | '57' }) {
+  if (modelo === '57') {
+    return (
+      <span className="inline-flex rounded-md bg-[#e8f0fe] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-[#1a56db]">
+        CT-e
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex rounded-md bg-[#e8f7ee] px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-[#1a8f40]">
+      NF-e
+    </span>
   )
 }
 

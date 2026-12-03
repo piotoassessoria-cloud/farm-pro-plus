@@ -34,12 +34,12 @@ Passos:
   1) Conta:     https://dashboard.ngrok.com/signup
   2) Authtoken: https://dashboard.ngrok.com/get-started/your-authtoken
   3) Domínio:   https://dashboard.ngrok.com/domains
-     (claim "Free Static Domain", ex.: agronota-luis.ngrok-free.app)
+     (claim "Free Static Domain", ex.: farmpro-luis.ngrok-free.app)
 
 Depois no PowerShell:
 
   $env:NGROK_AUTHTOKEN="seu_token_aqui"
-  $env:NGROK_DOMAIN="agronota-luis.ngrok-free.app"
+  $env:NGROK_DOMAIN="farmpro-luis.ngrok-free.app"
   npm run tunnel:ngrok
 
 Isso grava .tunnel/ngrok.json. Em seguida:

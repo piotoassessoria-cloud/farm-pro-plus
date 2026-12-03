@@ -4,6 +4,7 @@ import { traduzirErroCertificado } from '@/lib/nfe/certificado'
 import {
   completarXmlNotasResumoDaConta,
   registrarCienciaOperacao,
+  sanearNfeRecebidasComXml,
 } from '@/lib/nfe/baixar-xml-recebida'
 import { consultarDistribuicao } from '@/lib/nfe/distribuicao'
 import { mesclarDocumentosNfeRecebida } from '@/lib/nfe-recebida'
@@ -19,6 +20,16 @@ const MAX_CIENCIAS_POR_LOTE = 8
 
 function nsuPad(valor: string) {
   return String(valor || '').replace(/\D/g, '').padStart(15, '0').slice(-15)
+}
+
+/** Nunca deixa maxNSU "000…0" apagar um ult/max já conhecido. */
+function mesclarMaxNsu(...valores: Array<string | null | undefined>) {
+  let melhor = 0
+  for (const v of valores) {
+    const n = Number(nsuPad(v || ''))
+    if (Number.isFinite(n) && n > melhor) melhor = n
+  }
+  return nsuPad(String(melhor))
 }
 
 async function lerCursor(contaId: string, documento: string, ambiente: Ambiente) {
@@ -95,7 +106,9 @@ function formatarMsgSefaz(dado: {
   minutosRestantes?: number
   ciencias?: number
 }) {
-  const nsuTxt = `NSU ${nsuPad(dado.ultNSU)} de ${nsuPad(dado.maxNSU)}`
+  const ult = nsuPad(dado.ultNSU)
+  const max = mesclarMaxNsu(dado.maxNSU, dado.ultNSU)
+  const nsuTxt = `NSU ${ult} de ${max}`
   if (dado.cStat === '656') {
     const min = Math.max(1, dado.minutosRestantes || 60)
     return `SEFAZ (cStat 656): Aguarde ${min} min para nova consulta · ${nsuTxt}`
@@ -184,6 +197,20 @@ export async function sincronizarNotasContraSefaz(opcoes: {
   const avisos: string[] = []
   let erro = false
 
+  // Corrige NF-e que já tinham procNFe mas ficaram marcadas como "Aguardando XML"
+  // (comum quando outra plataforma usa o mesmo certificado e o consChNFe volta 137).
+  try {
+    const saneadas = await sanearNfeRecebidasComXml(contaId)
+    if (saneadas > 0) {
+      xmlCompletos += saneadas
+      avisos.push(
+        `${saneadas} NF-e já tinham XML completo e foram liberadas para triagem.`,
+      )
+    }
+  } catch {
+    /* não bloqueia DistDFe */
+  }
+
   for (const produtor of comCert) {
     const validadeFmt =
       produtor.vencimento ||
@@ -199,10 +226,22 @@ export async function sincronizarNotasContraSefaz(opcoes: {
       if (espera > 0) {
         const min = Math.max(1, Math.ceil(espera / 60000))
         const ult = cursor?.ultNSU || '000000000000000'
-        const max = cursor?.maxNSU || ult
+        const max = mesclarMaxNsu(cursor?.maxNSU, ult)
+        // Repara cursor corrompido (maxNSU zerado) sem liberar o 656 antes da hora.
+        if (cursor && Number(nsuPad(cursor.maxNSU)) === 0 && Number(nsuPad(ult)) > 0) {
+          await gravarCursor({
+            contaId,
+            documento,
+            ambiente,
+            ultNSU: ult,
+            maxNSU: max,
+            cStat: cursor.cStat || '',
+          })
+        }
         ultimoCStat = cursor?.cStat || ''
         ultimoUltNSU = ult
         ultimoMaxNSU = max
+        const nsuEmDiaEspera = Number(ult) >= Number(max) && Number(max) > 0
         if (cursor?.cStat === '656') {
           minutosRestantes656 = min
           avisos.push(
@@ -214,13 +253,19 @@ export async function sincronizarNotasContraSefaz(opcoes: {
               minutosRestantes: min,
             }),
           )
-          erro = true
+          if (nsuEmDiaEspera) {
+            avisos.push(
+              `NSU em dia — DistDFe não trará notas novas agora. Use “Triar / Processar” ou aguarde ${min} min e sincronize de novo.`,
+            )
+          }
+          // Só marca erro duro se ainda há backlog NSU; em dia o 656 é só throttle.
+          erro = !nsuEmDiaEspera
         } else {
           avisos.push(
             `A SEFAZ de ${nomeAmbiente(ambiente)} já foi consultada. Próxima busca em ${min} min · NSU ${nsuPad(ult)} de ${nsuPad(max)}.`,
           )
         }
-        if (cursor && Number(cursor.ultNSU) < Number(cursor.maxNSU)) aindaHaBacklog = true
+        if (Number(ult) < Number(max)) aindaHaBacklog = true
         // Enquanto espera DistDFe, ainda registra Ciência / tenta XML de resumos já gravados.
         try {
           const r = await completarXmlNotasResumoDaConta({
@@ -231,9 +276,17 @@ export async function sincronizarNotasContraSefaz(opcoes: {
             documento: produtor.documento,
             uf: produtor.uf || 'PA',
             ambiente,
-            limite: 5,
+            limite: 20,
           })
-          xmlCompletos += r.baixadas
+          xmlCompletos += r.baixadas + (r.saneadas || 0)
+          if (r.saneadas > 0) {
+            avisos.push(`${r.saneadas} NF-e com XML local liberada(s) para triagem.`)
+          }
+          if (r.baixadas > 0) {
+            avisos.push(
+              `${r.baixadas} XML(s) baixado(s) das notas em resumo (sem nova DistDFe).`,
+            )
+          }
         } catch (falhaXml) {
           avisos.push(traduzirErroCertificado(falhaXml, ctxCert))
         }
@@ -241,7 +294,7 @@ export async function sincronizarNotasContraSefaz(opcoes: {
       }
 
       let ultNSU = cursor?.ultNSU || '000000000000000'
-      let maxNSU = cursor?.maxNSU || ultNSU
+      let maxNSU = mesclarMaxNsu(cursor?.maxNSU, ultNSU)
       let nsuEmDia = false
       let lotesProdutor = 0
       let novasProdutor = 0
@@ -274,15 +327,22 @@ export async function sincronizarNotasContraSefaz(opcoes: {
           break
         }
 
+        ultNSU = nsuPad(retorno.ultNSU || ultNSU)
+        maxNSU = mesclarMaxNsu(maxNSU, retorno.maxNSU, retorno.ultNSU, ultNSU)
         await gravarCursor({
           contaId,
           documento,
           ambiente,
-          ultNSU: retorno.ultNSU || ultNSU,
-          maxNSU: retorno.maxNSU || retorno.ultNSU || ultNSU,
+          ultNSU,
+          maxNSU,
           cStat: retorno.cStat,
         })
 
+        if (retorno.docsIgnorados > 0) {
+          avisos.push(
+            `${produtor.nome}: ${retorno.docsIgnorados} doc(s) DistDFe ignorado(s) neste lote (evento/gzip/não-NF-e).`,
+          )
+        }
         const mesclado = await mesclarDocumentosNfeRecebida(
           produtor.id,
           contaId,
@@ -290,8 +350,6 @@ export async function sincronizarNotasContraSefaz(opcoes: {
         )
         novas += mesclado.novas
         novasProdutor += mesclado.novas
-        ultNSU = retorno.ultNSU || ultNSU
-        maxNSU = retorno.maxNSU || maxNSU
         ultimoUltNSU = ultNSU
         ultimoMaxNSU = maxNSU
         lotesProdutor += 1
@@ -399,12 +457,16 @@ export async function sincronizarNotasContraSefaz(opcoes: {
             documento: produtor.documento,
             uf: produtor.uf || 'PA',
             ambiente,
-            limite: 8,
+            limite: 12,
           })
-          xmlCompletos += r.baixadas
+          xmlCompletos += r.baixadas + (r.saneadas || 0)
+          if (r.saneadas > 0) {
+            avisos.push(`${r.saneadas} NF-e com XML local liberada(s) para triagem.`)
+          }
           if (r.tentadas > r.baixadas) {
             avisos.push(
-              `${produtor.nome}: ${r.tentadas - r.baixadas} nota(s) ainda em resumo. Use “Baixar XML” ou sincronize de novo.`,
+              `${produtor.nome}: ${r.tentadas - r.baixadas} nota(s) ainda só com resumo na SEFAZ. ` +
+                `Com outro sistema no mesmo certificado, use Importar XML ou “Baixar XML” após a Ciência.`,
             )
           }
         } catch (falha) {

@@ -1,5 +1,6 @@
 import { ambienteDe, tpAmbDe } from '@/lib/ambiente'
 import { MEIOS_PAGAMENTO } from '@/lib/acervo-agricola'
+import { valoresComerciais as valoresComerciaisBase } from '@/lib/nfe/valores-comerciais'
 import { sincronizarChaveAcesso, validarChaveAcesso } from './chave'
 import { calcularIcms } from './icms'
 import { buscarMunicipio } from './municipios'
@@ -82,7 +83,10 @@ export function montarNfe(pedido: PedidoAutorizacao): string {
   const produtos = itens
     .map((item, index) => {
       const descontoTag = item.descontoCentavos > 0 ? `<vDesc>${centavos(item.descontoCentavos)}</vDesc>` : ''
-      return `<det nItem="${index + 1}"><prod><cProd>${texto(item.codigo, 60)}</cProd><cEAN>SEM GTIN</cEAN><xProd>${texto(item.descricao, 120)}</xProd><NCM>${item.ncm}</NCM><CFOP>${item.cfop}</CFOP><uCom>${texto(item.unidade, 6)}</uCom><qCom>${item.quantidade}</qCom><vUnCom>${item.valorUnitario}</vUnCom><vProd>${centavos(item.totalCentavos)}</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>${texto(item.unidade, 6)}</uTrib><qTrib>${item.quantidade}</qTrib><vUnTrib>${item.valorUnitario}</vUnTrib>${descontoTag}<indTot>1</indTot></prod><imposto><ICMS>${impostos[index]?.xml || ''}</ICMS><PIS><PISNT><CST>07</CST></PISNT></PIS><COFINS><COFINSNT><CST>07</CST></COFINSNT></COFINS>${grupoIbsCbs(item.classificacao)}</imposto>${vItemTag(item.totalCentavos, item.descontoCentavos)}</det>`
+      // Ordem XSD (PL_010): prod → imposto → impostoDevol? → infAdProd? → obsItem? → vItem? → DFeReferenciado?
+      const infAdCpl = item.infAdProd ? textoTString(item.infAdProd, 500) : ''
+      const infAd = infAdCpl ? `<infAdProd>${infAdCpl}</infAdProd>` : ''
+      return `<det nItem="${index + 1}"><prod><cProd>${texto(item.codigo, 60)}</cProd><cEAN>SEM GTIN</cEAN><xProd>${texto(item.descricao, 120)}</xProd><NCM>${item.ncm}</NCM><CFOP>${item.cfop}</CFOP><uCom>${texto(item.unidade, 6)}</uCom><qCom>${item.quantidade}</qCom><vUnCom>${item.valorUnitario}</vUnCom><vProd>${centavos(item.totalCentavos)}</vProd><cEANTrib>SEM GTIN</cEANTrib><uTrib>${texto(item.unidade, 6)}</uTrib><qTrib>${item.quantidade}</qTrib><vUnTrib>${item.valorUnitario}</vUnTrib>${descontoTag}<indTot>1</indTot></prod><imposto><ICMS>${impostos[index]?.xml || ''}</ICMS><PIS><PISNT><CST>07</CST></PISNT></PIS><COFINS><COFINSNT><CST>07</CST></COFINSNT></COFINS>${grupoIbsCbs(item.classificacao)}</imposto>${infAd}${vItemTag(item.totalCentavos, item.descontoCentavos)}</det>`
     })
     .join('')
 
@@ -96,7 +100,7 @@ export function montarNfe(pedido: PedidoAutorizacao): string {
   const tPag = MEIOS_PAGAMENTO.some((item) => item.codigo === codigoPag) ? codigoPag : '99'
   const xPag = tPag === '99' ? '<xPag>Outros</xPag>' : ''
 
-  return `<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe versao="4.00" Id="NFe${chave}"><ide><cUF>${chave.slice(0, 2)}</cUF><cNF>${chave.slice(35, 43)}</cNF><natOp>${texto(pedido.natureza, 60)}</natOp><mod>55</mod><serie>${Number(chave.slice(22, 25))}</serie><nNF>${Number(chave.slice(25, 34))}</nNF><dhEmi>${dhEmi}</dhEmi><tpNF>${pedido.tipo === 'entrada' ? '0' : '1'}</tpNF><idDest>${idDest}</idDest><cMunFG>${emitente.codigo}</cMunFG><tpImp>1</tpImp><tpEmis>${chave.slice(34, 35)}</tpEmis><cDV>${chave.slice(43)}</cDV><tpAmb>${tpAmbDe(ambiente)}</tpAmb><finNFe>${finNFe}</finNFe><indFinal>${indIEDest === '1' ? '0' : '1'}</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>AgroNota 0.1</verProc>${nfRef}${contigXml}</ide><emit>${documentoEmit.length === 14 ? `<CNPJ>${documentoEmit}</CNPJ>` : `<CPF>${documentoEmit}</CPF>`}<xNome>${texto(pedido.emitente.nome, 60)}</xNome><enderEmit><xLgr>${texto(emitente.logradouro, 60)}</xLgr><nro>${texto(pedido.emitente.numero || 'SN', 60)}</nro><xBairro>${texto(emitente.bairro, 60)}</xBairro><cMun>${emitente.codigo}</cMun><xMun>${texto(emitente.nome, 60)}</xMun><UF>${emitente.uf}</UF><CEP>${emitente.cep}</CEP><cPais>1058</cPais><xPais>BRASIL</xPais>${foneEmit}</enderEmit><IE>${pedido.emitente.inscricaoEstadual.replace(/\D/g, '')}</IE><CRT>3</CRT></emit><dest>${documentoDest.length === 14 ? `<CNPJ>${documentoDest}</CNPJ>` : `<CPF>${documentoDest}</CPF>`}<xNome>${nomeDestinatario}</xNome><enderDest><xLgr>${texto(destinatario.logradouro, 60)}</xLgr><nro>${texto(pedido.destinatario.numero || 'SN', 60)}</nro><xBairro>${texto(destinatario.bairro, 60)}</xBairro><cMun>${destinatario.codigo}</cMun><xMun>${texto(destinatario.nome, 60)}</xMun><UF>${destinatario.uf}</UF><CEP>${destinatario.cep}</CEP><cPais>1058</cPais><xPais>BRASIL</xPais>${foneDest}</enderDest><indIEDest>${indIEDest}</indIEDest>${indIEDest === '1' ? `<IE>${ieDest}</IE>` : ''}</dest>${produtos}<total><ICMSTot><vBC>${centavos(baseIcms)}</vBC><vICMS>${centavos(valorIcms)}</vICMS><vICMSDeson>${centavos(valorDesonerado)}</vICMSDeson><vFCP>${centavos(valorFcp)}</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>${centavos(bruto)}</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>${centavos(desconto)}</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>${centavos(liquido)}</vNF></ICMSTot>${totaisIbsCbs(liquido)}</total>${transpXml}<pag><detPag><indPag>0</indPag><tPag>${tPag}</tPag>${xPag}<vPag>${centavos(tPag === '90' ? 0 : liquido)}</vPag></detPag></pag>${infAdic}</infNFe></NFe>`
+  return `<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><infNFe versao="4.00" Id="NFe${chave}"><ide><cUF>${chave.slice(0, 2)}</cUF><cNF>${chave.slice(35, 43)}</cNF><natOp>${texto(pedido.natureza, 60)}</natOp><mod>55</mod><serie>${Number(chave.slice(22, 25))}</serie><nNF>${Number(chave.slice(25, 34))}</nNF><dhEmi>${dhEmi}</dhEmi><tpNF>${pedido.tipo === 'entrada' ? '0' : '1'}</tpNF><idDest>${idDest}</idDest><cMunFG>${emitente.codigo}</cMunFG><tpImp>1</tpImp><tpEmis>${chave.slice(34, 35)}</tpEmis><cDV>${chave.slice(43)}</cDV><tpAmb>${tpAmbDe(ambiente)}</tpAmb><finNFe>${finNFe}</finNFe><indFinal>${indIEDest === '1' ? '0' : '1'}</indFinal><indPres>1</indPres><procEmi>0</procEmi><verProc>FarmPro+ 0.1</verProc>${nfRef}${contigXml}</ide><emit>${documentoEmit.length === 14 ? `<CNPJ>${documentoEmit}</CNPJ>` : `<CPF>${documentoEmit}</CPF>`}<xNome>${texto(pedido.emitente.nome, 60)}</xNome><enderEmit><xLgr>${texto(emitente.logradouro, 60)}</xLgr><nro>${texto(pedido.emitente.numero || 'SN', 60)}</nro><xBairro>${texto(emitente.bairro, 60)}</xBairro><cMun>${emitente.codigo}</cMun><xMun>${texto(emitente.nome, 60)}</xMun><UF>${emitente.uf}</UF><CEP>${emitente.cep}</CEP><cPais>1058</cPais><xPais>BRASIL</xPais>${foneEmit}</enderEmit><IE>${pedido.emitente.inscricaoEstadual.replace(/\D/g, '')}</IE><CRT>3</CRT></emit><dest>${documentoDest.length === 14 ? `<CNPJ>${documentoDest}</CNPJ>` : `<CPF>${documentoDest}</CPF>`}<xNome>${nomeDestinatario}</xNome><enderDest><xLgr>${texto(destinatario.logradouro, 60)}</xLgr><nro>${texto(pedido.destinatario.numero || 'SN', 60)}</nro><xBairro>${texto(destinatario.bairro, 60)}</xBairro><cMun>${destinatario.codigo}</cMun><xMun>${texto(destinatario.nome, 60)}</xMun><UF>${destinatario.uf}</UF><CEP>${destinatario.cep}</CEP><cPais>1058</cPais><xPais>BRASIL</xPais>${foneDest}</enderDest><indIEDest>${indIEDest}</indIEDest>${indIEDest === '1' ? `<IE>${ieDest}</IE>` : ''}</dest>${produtos}<total><ICMSTot><vBC>${centavos(baseIcms)}</vBC><vICMS>${centavos(valorIcms)}</vICMS><vICMSDeson>${centavos(valorDesonerado)}</vICMSDeson><vFCP>${centavos(valorFcp)}</vFCP><vBCST>0.00</vBCST><vST>0.00</vST><vFCPST>0.00</vFCPST><vFCPSTRet>0.00</vFCPSTRet><vProd>${centavos(bruto)}</vProd><vFrete>0.00</vFrete><vSeg>0.00</vSeg><vDesc>${centavos(desconto)}</vDesc><vII>0.00</vII><vIPI>0.00</vIPI><vIPIDevol>0.00</vIPIDevol><vPIS>0.00</vPIS><vCOFINS>0.00</vCOFINS><vOutro>0.00</vOutro><vNF>${centavos(liquido)}</vNF></ICMSTot>${totaisIbsCbs(liquido)}</total>${transpXml}<pag><detPag><indPag>0</indPag><tPag>${tPag}</tPag>${xPag}<vPag>${centavos(tPag === '90' ? 0 : liquido)}</vPag></detPag></pag>${infAdic}</infNFe></NFe>`
 }
 
 function normalizarItem(item: ItemNfe, index: number, cfopEsperado: string) {
@@ -108,8 +112,8 @@ function normalizarItem(item: ItemNfe, index: number, cfopEsperado: string) {
     throw new Error(`O CFOP ${cfop} não combina com esta operação. Use um CFOP iniciado em ${cfopEsperado}.`)
   }
   const cst = item.cst.replace(/\D/g, '').slice(-2)
-  if (!['00', '20', '40', '41', '50', '51', '60'].includes(cst)) {
-    throw new Error(`O CST ${item.cst || 'vazio'} ainda não entra na transmissão. Use 00, 20, 40, 41, 50, 51 ou 60.`)
+  if (!['00', '20', '40', '41', '50', '51', '60', '90'].includes(cst)) {
+    throw new Error(`O CST ${item.cst || 'vazio'} ainda não entra na transmissão. Use 00, 20, 40, 41, 50, 51, 60 ou 90.`)
   }
   if (!(item.quantidade > 0) || !(item.valorUnitario > 0)) {
     throw new Error(`Informe quantidade e valor do item "${item.descricao}".`)
@@ -134,26 +138,22 @@ function normalizarItem(item: ItemNfe, index: number, cfopEsperado: string) {
     icmsStRetido: item.icmsStRetido,
     icmsSubstituto: item.icmsSubstituto,
     classificacao: item.classificacaoIbs,
+    infAdProd: String(item.infAdProd || '').trim() || undefined,
     totalCentavos: comercial.totalCentavos,
     descontoCentavos: 0,
   }
 }
 
 /** qCom (4 casas) × vUnCom (4 casas) = vProd (2 casas), a regra da rejeição 629. */
-function valoresComerciais(quantidade: number, valorUnitario: number): {
-  qCom: string
-  vUnCom: string
-  totalCentavos: number
-} {
-  const q4 = Math.round(quantidade * 10_000)
-  const u4 = Math.round(valorUnitario * 10_000)
-  if (!(q4 > 0) || !(u4 > 0)) {
+function valoresComerciais(quantidade: number, valorUnitario: number) {
+  const comercial = valoresComerciaisBase(quantidade, valorUnitario)
+  if (!(comercial.totalCentavos > 0)) {
     throw new Error('Quantidade e valor unitário precisam ser maiores que zero.')
   }
   return {
-    qCom: (q4 / 10_000).toFixed(4),
-    vUnCom: (u4 / 10_000).toFixed(4),
-    totalCentavos: Math.round((q4 * u4) / 1_000_000),
+    qCom: comercial.qCom,
+    vUnCom: comercial.vUnCom,
+    totalCentavos: comercial.totalCentavos,
   }
 }
 

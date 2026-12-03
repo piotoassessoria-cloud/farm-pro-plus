@@ -1,15 +1,6 @@
-import { Suspense, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 
+/** Layout fino: o Suspense de params fica em page.tsx (Cache Components). */
 export default function RevisarNotaLayout({ children }: { children: ReactNode }) {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-          Carregando revisão da NF-e…
-        </div>
-      }
-    >
-      {children}
-    </Suspense>
-  )
+  return children
 }

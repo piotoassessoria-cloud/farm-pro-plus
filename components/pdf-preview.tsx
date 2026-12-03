@@ -6,6 +6,7 @@ import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 // ficam pendurados em alguns Chromium embutidos e deixam a tela preta.
 import 'pdfjs-dist/build/pdf.worker.min.mjs'
 import { cn } from '@/lib/utils'
+import { mensagemErroResposta } from '@/lib/api-cliente'
 
 GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
 
@@ -34,7 +35,9 @@ export function PdfPreview({
     void (async () => {
       try {
         const resposta = await fetch(url)
-        if (!resposta.ok) throw new Error('Não consegui ler o arquivo PDF.')
+        if (!resposta.ok) {
+          throw new Error(await mensagemErroResposta(resposta, 'Não consegui ler o arquivo PDF.'))
+        }
         const data = new Uint8Array(await resposta.arrayBuffer())
         const pdf = await getDocument({ data }).promise
         if (cancelado) {

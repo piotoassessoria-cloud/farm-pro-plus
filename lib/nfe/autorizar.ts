@@ -5,7 +5,10 @@ import { enviarLote } from './sefaz'
 import type { PedidoAutorizacao, RetornoSefaz } from './tipos'
 import { montarNfe } from './xml'
 
-export async function autorizarNota(pedido: PedidoAutorizacao): Promise<RetornoSefaz> {
+export async function autorizarNota(
+  pedido: PedidoAutorizacao,
+  contaId?: string | null,
+): Promise<RetornoSefaz> {
   const nomeProdutor = pedido.emitente?.nome || pedido.emitente?.documento
   try {
     if (!pedido.certificadoPfx || !pedido.certificadoSenha) {
@@ -26,7 +29,7 @@ export async function autorizarNota(pedido: PedidoAutorizacao): Promise<RetornoS
       const serie = chave.length === 44 ? Number(chave.slice(22, 25)) || 0 : 0
       const numero = chave.length === 44 ? Number(chave.slice(25, 34)) || 0 : 0
       if (serie >= 1 && numero >= 1) {
-        await confirmarNumeroAutorizado('nfe', serie, numero).catch(() => null)
+        await confirmarNumeroAutorizado('nfe', serie, numero, contaId).catch(() => null)
       }
     }
     return retorno

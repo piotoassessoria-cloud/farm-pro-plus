@@ -26,6 +26,7 @@ import {
   Toolbar,
 } from '@/components/cadastro-ui'
 
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { listarMunicipios } from '@/lib/nfe/municipios'
 import {
   CAD_CLIENTES_KEY,
@@ -172,7 +173,12 @@ export default function ClientesPage() {
         }
       }
       if (!res.ok || !json.dados) {
-        if (!opcoes?.silencioso) avisar(json.erro || 'Consulta ao Sintegra sem retorno.')
+        if (!opcoes?.silencioso) {
+          avisar(
+            mensagemDePayload(json) ||
+              (await mensagemErroResposta(res, 'Consulta ao Sintegra sem retorno.')),
+          )
+        }
         return false
       }
       const dados = json.dados
@@ -197,8 +203,8 @@ export default function ClientesPage() {
       }))
       avisar(json.aviso || 'Dados preenchidos pelo Sintegra/SEFAZ.')
       return true
-    } catch {
-      if (!opcoes?.silencioso) avisar('Falha de rede na consulta ao Sintegra.')
+    } catch (erro) {
+      if (!opcoes?.silencioso) avisar(mensagemErroCatch(erro, 'Não foi possível consultar o Sintegra.'))
       return false
     } finally {
       setBuscandoSintegra(false)
@@ -221,7 +227,9 @@ export default function ClientesPage() {
         dados?: { cep?: string; municipio?: string; rua?: string; bairro?: string; complemento?: string; uf?: string }
       }
       if (!res.ok || !json.dados) {
-        avisar(json.erro || 'CEP não encontrado.')
+        avisar(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'CEP não encontrado.')),
+        )
         return
       }
       setEndereco((atual) => ({

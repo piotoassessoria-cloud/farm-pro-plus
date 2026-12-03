@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Plus, X } from 'lucide-react'
 import { MEIOS_PAGAMENTO, MODALIDADES_FRETE, OBSERVACOES_FISCAIS_PADRAO, UNIDADES_MEDIDA } from '@/lib/acervo-agricola'
 import { ncmFiscal } from '@/lib/nfe/ncm'
+import { totalItemFiscal, valoresComerciais } from '@/lib/nfe/valores-comerciais'
 import { formatCurrency, garantirProdutosRecomendados, parseDecimal, type NotaFiscalEmitida, type Produto } from '../types'
 import { tiposNotaOpcoes, type EmissaoNotaApi } from '../use-emissao-nota'
 import type { TransporteNota } from '../additional-info-dialog'
@@ -532,10 +533,12 @@ function ProdutoFormMobile({
   const [qtd, setQtd] = useState(rascunho.quantidade ? String(rascunho.quantidade).replace('.', ',') : '')
   const [vu, setVu] = useState(rascunho.valorUnitario ? String(rascunho.valorUnitario).replace('.', ',') : '')
   const [descricaoExtra, setDescricaoExtra] = useState(Boolean(rascunho.incluirDescricao))
-  const [textoDescricao, setTextoDescricao] = useState('')
+  const [numeroSerie, setNumeroSerie] = useState(rascunho.numeroSerie || '')
+  const [textoDescricao, setTextoDescricao] = useState(rascunho.descricaoAdicional || '')
   const quantidade = parseDecimal(qtd)
   const valorUnitario = parseDecimal(vu)
-  const total = quantidade * valorUnitario
+  const comercial = valoresComerciais(quantidade, valorUnitario)
+  const total = comercial.total
   const pronto = Boolean(rascunho.descricao && quantidade > 0 && valorUnitario > 0)
 
   return (
@@ -593,12 +596,27 @@ function ProdutoFormMobile({
         </button>
       </label>
       {descricaoExtra ? (
-        <textarea
-          value={textoDescricao}
-          onChange={(e) => setTextoDescricao(e.target.value)}
-          placeholder="Digite aqui a descrição desse produto"
-          className="min-h-24 w-full rounded-xl border border-[#d9dddb] bg-white p-3 text-sm outline-none focus:border-primary"
-        />
+        <div className="space-y-3">
+          <label className="relative block rounded-xl border border-[#d9dddb] bg-white px-3 py-3">
+            <span className="absolute -top-2 left-3 bg-white px-1 text-xs font-semibold text-[#5b625f]">
+              Número de série
+            </span>
+            <input
+              value={numeroSerie}
+              onChange={(e) => setNumeroSerie(e.target.value)}
+              placeholder="Ex.: SA5000-001234"
+              className="w-full bg-transparent text-base font-semibold outline-none"
+              maxLength={120}
+            />
+          </label>
+          <textarea
+            value={textoDescricao}
+            onChange={(e) => setTextoDescricao(e.target.value)}
+            placeholder="Descrição adicional (cor, ano, observações…)"
+            className="min-h-24 w-full rounded-xl border border-[#d9dddb] bg-white p-3 text-sm outline-none focus:border-primary"
+            maxLength={400}
+          />
+        </div>
       ) : null}
       <button
         type="button"
@@ -606,18 +624,17 @@ function ProdutoFormMobile({
         onClick={() =>
           onSalvar({
             id: rascunho.id || crypto.randomUUID(),
-            descricao:
-              descricaoExtra && textoDescricao.trim()
-                ? `${rascunho.descricao || ''}${rascunho.descricao ? ' — ' : ''}${textoDescricao.trim()}`
-                : rascunho.descricao || '',
+            descricao: rascunho.descricao || '',
             ncm: rascunho.ncm || ncmFiscal(rascunho.descricao || '', ''),
             unidade: rascunho.unidade || 'KG',
-            quantidade,
-            valorUnitario,
+            quantidade: comercial.quantidade,
+            valorUnitario: comercial.valorUnitario,
             cfop: rascunho.cfop || '5101',
             cst: rascunho.cst || '41',
             ibsCbs: rascunho.ibsCbs || '410014',
             incluirDescricao: descricaoExtra,
+            numeroSerie: descricaoExtra ? numeroSerie.trim() || undefined : undefined,
+            descricaoAdicional: descricaoExtra ? textoDescricao.trim() || undefined : undefined,
           })
         }
         className="fixed bottom-24 right-5 z-50 inline-flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-lg disabled:opacity-40 sm:hidden"
@@ -700,7 +717,7 @@ function ResumoMobile({
               <span>
                 CST: {p.cst || '41'} · CFOP: {p.cfop || api.natureza}
               </span>
-              <span className="font-bold text-[#1d201f]">Total: {formatCurrency(p.quantidade * p.valorUnitario)}</span>
+              <span className="font-bold text-[#1d201f]">Total: {formatCurrency(totalItemFiscal(p.quantidade, p.valorUnitario))}</span>
             </div>
           </div>
         ))}

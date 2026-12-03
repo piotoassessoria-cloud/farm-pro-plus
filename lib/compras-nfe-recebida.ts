@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db'
 import { idCentroPorCodigo } from '@/lib/centros-custo'
+import { ORIGEM, upsertPorOrigem } from '@/lib/lancamentos-sync'
 import { lerDadosXmlNfe } from '@/lib/nfe/xml-nfe-leitura'
 import { dataCalendarioOuAgora, hojeInputDate } from '@/lib/plantio'
 import { excluirDespesaTransporte, upsertDespesaTransporte } from '@/lib/persistencia-transportes'
@@ -44,10 +45,12 @@ export function statusProcessamentoFinal(status: string | null | undefined) {
 export function statusProntoParaTriagem(status: string | null | undefined, temXml: boolean) {
   if (!temXml) return false
   if (statusProcessamentoFinal(status)) return false
+  // AGUARDANDO_XML + temXml = status preso após import/ciência; ainda é triável.
   return (
     status === STATUS_PROC.XML_COMPLETO ||
     status === STATUS_PROC.EM_REVISAO ||
-    status === STATUS_PROC.PENDENTE
+    status === STATUS_PROC.PENDENTE ||
+    status === STATUS_PROC.AGUARDANDO_XML
   )
 }
 
@@ -65,9 +68,9 @@ export function statusAguardandoXml(status: string | null | undefined, temXml: b
 export const CAT_FIN_FAZENDA = 'CUSTO_FAZENDA'
 export const CAT_FIN_FROTA = 'CUSTO_FROTA'
 /** Despesa direta da fazenda (não passa pelo estoque) — entra no painel de custos. */
-export const ORIGEM_NFE_FAZENDA_DIRETA = 'NFE_RECEBIDA_FAZENDA_DIRETA'
-export const ORIGEM_NFE_FAZENDA = 'NFE_RECEBIDA_FAZENDA'
-export const ORIGEM_NFE_TRANSPORTE = 'NFE_RECEBIDA_TRANSPORTE'
+export const ORIGEM_NFE_FAZENDA_DIRETA = ORIGEM.NFE_RECEBIDA_FAZENDA_DIRETA
+export const ORIGEM_NFE_FAZENDA = ORIGEM.NFE_RECEBIDA_FAZENDA
+export const ORIGEM_NFE_TRANSPORTE = ORIGEM.NFE_RECEBIDA_TRANSPORTE
 
 function idNovo() {
   return crypto.randomUUID()
@@ -421,16 +424,12 @@ export async function processarNfeFazenda(input: {
           centroFallback
         const origemId = `${nota.id}:${item.nItem}`
         const sufixoMaquina = item.maquinaId ? ` · máq. ${item.maquinaId.slice(0, 8)}` : ''
-        await tx.lancamentoFinanceiro.upsert({
-          where: {
-            origemTipo_origemId: {
-              origemTipo: ORIGEM_NFE_FAZENDA_DIRETA,
-              origemId,
-            },
-          },
-          create: {
-            id: idNovo(),
-            descricao: `NF-e ${nota.numeroNota} — ${item.descricao}${sufixoMaquina}`.slice(0, 180),
+        await upsertPorOrigem(
+          {
+            contaId: contaIdNota,
+            origemTipo: ORIGEM_NFE_FAZENDA_DIRETA,
+            origemId,
+            descricao: `NF-e ${nota.numeroNota} — ${item.descricao}${sufixoMaquina}`,
             tipo: 'PAGAR',
             categoria: CAT_FIN_FAZENDA,
             valor: valorLinha,
@@ -438,22 +437,10 @@ export async function processarNfeFazenda(input: {
             dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
             status: fin.status,
             produtorId: nota.produtorId || null,
-            origemTipo: ORIGEM_NFE_FAZENDA_DIRETA,
-            origemId,
             centroCustoId: centroId,
-            contaId: contaIdNota,
           },
-          update: {
-            descricao: `NF-e ${nota.numeroNota} — ${item.descricao}${sufixoMaquina}`.slice(0, 180),
-            valor: valorLinha,
-            categoria: CAT_FIN_FAZENDA,
-            dataVencimento,
-            dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
-            status: fin.status,
-            centroCustoId: centroId,
-            contaId: contaIdNota,
-          },
-        })
+          tx,
+        )
         valorDireto += valorLinha
         itensPedido.push({
           id: idNovo(),
@@ -546,12 +533,11 @@ export async function processarNfeFazenda(input: {
 
     // Compra p/ estoque — informativa no painel (não soma no custo operacional)
     if (valorEstoque > 0) {
-      await tx.lancamentoFinanceiro.upsert({
-        where: {
-          origemTipo_origemId: { origemTipo: ORIGEM_NFE_FAZENDA, origemId: nota.id },
-        },
-        create: {
-          id: idNovo(),
+      await upsertPorOrigem(
+        {
+          contaId: contaIdNota,
+          origemTipo: ORIGEM_NFE_FAZENDA,
+          origemId: nota.id,
           descricao: `NF-e ${nota.numeroNota} — Compra estoque fazenda`,
           tipo: 'PAGAR',
           categoria: CAT_FIN_FAZENDA,
@@ -560,23 +546,10 @@ export async function processarNfeFazenda(input: {
           dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
           status: fin.status,
           produtorId: nota.produtorId || null,
-          origemTipo: ORIGEM_NFE_FAZENDA,
-          origemId: nota.id,
           centroCustoId: centroFallback,
-          contaId: contaIdNota,
         },
-        update: {
-          descricao: `NF-e ${nota.numeroNota} — Compra estoque fazenda`,
-          valor: valorEstoque,
-          categoria: CAT_FIN_FAZENDA,
-          tipo: 'PAGAR',
-          dataVencimento,
-          dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
-          status: fin.status,
-          centroCustoId: centroFallback,
-          contaId: contaIdNota,
-        },
-      })
+        tx,
+      )
     }
 
     const atualizada = await tx.notaFiscal.update({
@@ -717,36 +690,19 @@ export async function processarNfeTransporte(input: {
     const totalTitulo = valorLancado > 0 ? valorLancado : nota.total
     const dataVencimento = dataCalendarioOuAgora(input.dataVencimento || nota.dataEmissao)
     const centroCustoId = await idCentroPorCodigo(nota.contaId || 'default', 'FROTA')
-    await prisma.lancamentoFinanceiro.upsert({
-      where: {
-        origemTipo_origemId: { origemTipo: ORIGEM_NFE_TRANSPORTE, origemId: nota.id },
-      },
-      create: {
-        id: idNovo(),
-        descricao: `NF-e ${nota.numeroNota} — Custo frota (${input.veiculoPlaca}) · ${linhas.length} item(ns)`,
-        tipo: 'PAGAR',
-        categoria: CAT_FIN_FROTA,
-        valor: totalTitulo,
-        dataVencimento,
-        dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
-        status: fin.status,
-        produtorId: nota.produtorId || null,
-        origemTipo: ORIGEM_NFE_TRANSPORTE,
-        origemId: nota.id,
-        centroCustoId,
-        contaId: nota.contaId || 'default',
-      },
-      update: {
-        descricao: `NF-e ${nota.numeroNota} — Custo frota (${input.veiculoPlaca}) · ${linhas.length} item(ns)`,
-        valor: totalTitulo,
-        categoria: CAT_FIN_FROTA,
-        tipo: 'PAGAR',
-        dataVencimento,
-        dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
-        status: fin.status,
-        centroCustoId,
-        contaId: nota.contaId || 'default',
-      },
+    await upsertPorOrigem({
+      contaId: nota.contaId || 'default',
+      origemTipo: ORIGEM_NFE_TRANSPORTE,
+      origemId: nota.id,
+      descricao: `NF-e ${nota.numeroNota} — Custo frota (${input.veiculoPlaca}) · ${linhas.length} item(ns)`,
+      tipo: 'PAGAR',
+      categoria: CAT_FIN_FROTA,
+      valor: totalTitulo,
+      dataVencimento,
+      dataPagamento: fin.status === 'PAGO' ? dataVencimento : null,
+      status: fin.status,
+      produtorId: nota.produtorId || null,
+      centroCustoId,
     })
 
     const atualizada = await prisma.notaFiscal.update({

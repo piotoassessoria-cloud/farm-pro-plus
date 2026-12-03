@@ -4,6 +4,7 @@ import {
   digitoChave,
   montarChaveAcesso,
 } from '@/lib/nfe/chave'
+import { textoPdf } from '@/lib/pdf-texto'
 
 export { aplicarTpEmisNaChave, digitoChave, montarChaveAcesso }
 
@@ -87,7 +88,7 @@ const PAGE_H = 841.89
 const M = 14.17
 const BLACK = rgb(0, 0, 0)
 const LABEL = rgb(0.12, 0.12, 0.12)
-/** Caixas encostadas (gap 0) — encontro arredondado NFePHP/Agronota. */
+/** Caixas encostadas (gap 0) — encontro arredondado NFePHP / Farm Pro +. */
 const CELL_GAP = 0
 const BOX_RADIUS = 3
 
@@ -193,14 +194,7 @@ function horaBrasil(data: Date): string {
 
 /** WinAnsi-safe: remove glyphs que crasham StandardFonts no pdf-lib. */
 function latin(value: string | null | undefined): string {
-  return String(value ?? '')
-    .normalize('NFC')
-    .replace(/[\u00A0\u202F\u2007\u2009\u200A\u2008]/g, ' ')
-    .replace(/[\u2013\u2014\u2212]/g, '-')
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[^\u0020-\u00FF]/g, ' ')
-    .replace(/ {2,}/g, ' ')
+  return textoPdf(value)
 }
 
 function limitar(texto: string, font: PDFFont, size: number, largura: number): string {
@@ -254,7 +248,7 @@ function desenharCodigoBarras(page: PDFPage, chave: string, x: number, y: number
 }
 
 /**
- * DANFE Layout 4.00 (padrão SEFAZ / NFePHP–Agronota) — A4 portrait, Times Roman.
+ * DANFE Layout 4.00 (padrão SEFAZ / NFePHP–Farm Pro +) — A4 portrait, Times Roman.
  */
 export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
@@ -885,6 +879,9 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
   ]
   const headH = 16
   const linhaH = 12
+  const prodSize = 7.5
+  const descLineH = prodSize + 1.5
+  const descMaxLinhas = 4
   const prodFaixaH = 10
   const adicFaixaH = 10
   const adicHBase = 62
@@ -894,6 +891,13 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
   const yRodape = 24
   const gapRodapeAdic = 10
   const gapProdutosAdic = 12
+
+  const descColW = Math.max(20, (cols[1] ?? 80) - 4)
+  const alturaLinhaProduto = (descricao: string): number => {
+    const linhas = quebrar(descricao || ' ', font, prodSize, descColW)
+    const n = Math.min(descMaxLinhas, Math.max(1, linhas.length))
+    return Math.max(linhaH, 3.5 + n * descLineH)
+  }
 
   const infoW = W * 0.66
   const fiscoW = W - infoW
@@ -942,13 +946,13 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
     const impresso = new Date()
     const yDoc = PAGE_H - yRodape
     texto(
-      `Impresso em ${dataBrasil(impresso)} as ${horaBrasil(impresso)}  AgroNota`,
+      `Impresso em ${dataBrasil(impresso)} as ${horaBrasil(impresso)}  Farm Pro+`,
       M,
       yDoc - 6.5,
       6.5,
       italic,
     )
-    const powered = 'Powered by AgroNota'
+    const powered = 'Powered by Farm Pro+'
     const poweredW = italic.widthOfTextAtSize(powered, 6.5)
     texto(powered, M + W - poweredW, yDoc - 6.5, 6.5, italic)
   }
@@ -968,6 +972,7 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
     tabelaH: number,
     itens: DanfeProduto[],
     indiceBase: number,
+    alturas: number[],
   ) => {
     caixa(M, prodTop, W, tabelaH)
 
@@ -1020,16 +1025,18 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
       hx += cw
     })
 
-    const prodSize = 7.5
     const nCols = 15
     const bodyTop = prodTop + headH
+    let yAcum = 0
     itens.forEach((p, i) => {
-      const yLinhaTopo = PAGE_H - (bodyTop + i * linhaH)
-      const yTextoItem = yLinhaTopo - linhaH + 4.2
+      const hLinha = alturas[i] ?? linhaH
+      const yLinhaTopo = PAGE_H - (bodyTop + yAcum)
+      const yPrimeira = yLinhaTopo - 8.2
       const codigoProduto = String(p.codigo || '').trim() || String(indiceBase + i + 1)
+      const descLinhas = quebrar(p.descricao || ' ', font, prodSize, descColW).slice(0, descMaxLinhas)
       const vals: string[] = [
         codigoProduto,
-        p.descricao,
+        '', // descrição desenhada à parte (quebra de linha)
         String(p.ncm || '').replace(/^I(?=\d)/, ''),
         formatarOcCst(p.cst),
         p.cfop,
@@ -1047,24 +1054,64 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
       let cxp = M
       for (let ci = 0; ci < nCols; ci++) {
         const cw = cols[ci] ?? 16
-        drawFittedText(vals[ci] ?? '', {
-          x: cxp,
-          y: yTextoItem,
-          maxWidth: cw,
-          font,
-          fontSize: prodSize,
-          align: alinharCelula(ci),
-          minSize: 6,
-        })
+        if (ci === 1) {
+          descLinhas.forEach((linhaDesc, li) => {
+            const t = limitar(linhaDesc, font, prodSize, Math.max(1, cw - 4))
+            page.drawText(latin(t), {
+              x: cxp + 2,
+              y: yPrimeira - li * descLineH,
+              size: prodSize,
+              font,
+              color: BLACK,
+            })
+          })
+        } else {
+          drawFittedText(vals[ci] ?? '', {
+            x: cxp,
+            y: yPrimeira,
+            maxWidth: cw,
+            font,
+            fontSize: prodSize,
+            align: alinharCelula(ci),
+            minSize: 5.5,
+          })
+        }
         cxp += cw
+      }
+      yAcum += hLinha
+      if (i < itens.length - 1) {
+        page.drawLine({
+          start: { x: M, y: PAGE_H - (bodyTop + yAcum) },
+          end: { x: M + W, y: PAGE_H - (bodyTop + yAcum) },
+          thickness: 0.4,
+          color: rgb(0.75, 0.75, 0.75),
+        })
       }
     })
   }
 
   const produtos = dados.produtos.length > 0 ? dados.produtos : []
+  const alturasProdutos = produtos.map((p) => alturaLinhaProduto(p.descricao))
   let produtoIdx = 0
   let paginaProdutos = 0
   const notaVazia = produtos.length === 0
+
+  const quantosCabem = (desde: number, area: number): number => {
+    if (notaVazia) return 1
+    let usado = 0
+    let n = 0
+    for (let i = desde; i < produtos.length; i += 1) {
+      const h = alturasProdutos[i] ?? linhaH
+      if (n > 0 && usado + h > area) break
+      usado += h
+      n += 1
+      if (usado > area && n === 1) break
+    }
+    return Math.max(1, n)
+  }
+
+  const alturaRestante = (desde: number): number =>
+    alturasProdutos.slice(desde).reduce((s, h) => s + h, 0)
 
   while (true) {
     if (paginaProdutos > 0) {
@@ -1078,15 +1125,13 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
 
     const restam = notaVazia ? 1 : produtos.length - produtoIdx
     const areaUltima = Math.max(0, yProdutosFimDoc - (top + prodFaixaH) - headH)
-    const cabemUltima = Math.max(1, Math.floor(areaUltima / linhaH))
     const yFimIntermediaria = PAGE_H - (yRodape + gapRodapeAdic)
     const areaCheia = Math.max(0, yFimIntermediaria - (top + prodFaixaH) - headH)
-    const cabemCheia = Math.max(1, Math.floor(areaCheia / linhaH))
 
     // Só ancora DADOS ADICIONAIS se todos os itens restantes cabem na área útil da última página
-    const ehUltima = notaVazia || restam <= cabemUltima
+    const ehUltima = notaVazia || alturaRestante(produtoIdx) <= areaUltima + 0.5
     const fimTabelaDoc = ehUltima ? yProdutosFimDoc : yFimIntermediaria
-    let take = ehUltima ? restam : Math.min(cabemCheia, restam)
+    let take = ehUltima ? restam : Math.min(quantosCabem(produtoIdx, areaCheia), restam)
     // Nunca esvaziar a lista numa página intermediária (senão o rodapé adicional sobrepõe a tabela)
     if (!ehUltima && take >= restam) take = Math.max(1, restam - 1)
 
@@ -1095,7 +1140,8 @@ export async function gerarDanfePdf(dados: DanfeDados): Promise<Uint8Array> {
     const tabelaH = Math.max(headH + linhaH + 2, fimTabelaDoc - prodTop)
 
     const fatia = notaVazia ? ([] as DanfeProduto[]) : produtos.slice(produtoIdx, produtoIdx + take)
-    desenharTabelaProdutos(prodTop, tabelaH, fatia, produtoIdx)
+    const alturasFatia = notaVazia ? [] : alturasProdutos.slice(produtoIdx, produtoIdx + take)
+    desenharTabelaProdutos(prodTop, tabelaH, fatia, produtoIdx, alturasFatia)
     if (!notaVazia) produtoIdx += fatia.length
 
     if (ehUltima) {

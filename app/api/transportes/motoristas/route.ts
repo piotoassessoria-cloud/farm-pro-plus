@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { excluirMotorista, listarMotoristas, upsertMotorista } from '@/lib/persistencia-transportes'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
@@ -9,47 +10,33 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   let dado: Record<string, unknown>
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (!dado?.nome || !dado?.cpf) {
-    return Response.json({ ok: false, erro: 'Informe nome e CPF.' }, { status: 400 })
+    return jsonErro(400, 'Informe nome e CPF.')
   }
   try {
-    const item = await upsertMotorista({
-      ...(dado as Parameters<typeof upsertMotorista>[0]),
-      contaId: gate.contaId,
-    })
+    const item = await upsertMotorista(dado as Parameters<typeof upsertMotorista>[0])
     return Response.json({ ok: true, item })
   } catch (error) {
-    const mensagem = mensagemMotorista(error)
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
+    return jsonErro(500, mensagem)
   }
 }
 
 export async function DELETE(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id do motorista.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id do motorista.')
   try {
-    await excluirMotorista(id, gate.contaId)
+    await excluirMotorista(id)
     return Response.json({ ok: true })
   } catch (error) {
-    const mensagem = mensagemMotorista(error)
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
+    return jsonErro(500, mensagem)
   }
-}
-
-function mensagemMotorista(error: unknown) {
-  if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
-    return 'Este CPF já está cadastrado. Selecione o motorista na lista.'
-  }
-  return error instanceof Error ? error.message : 'Falha ao gravar.'
 }

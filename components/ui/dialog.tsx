@@ -209,7 +209,7 @@ export function DialogFooter({
   return (
     <div
       className={cn(
-        'mt-4 flex flex-col-reverse gap-2 border-t border-[#e3e6e4] bg-white px-0 pt-3 sm:mt-4 sm:flex-row sm:justify-end sm:gap-2 sm:space-x-0 sm:border-0 sm:bg-transparent sm:pt-0',
+        'mt-4 flex flex-col-reverse flex-wrap gap-2 border-t border-[#e3e6e4] bg-white px-0 pt-3 [&>*]:w-full sm:mt-4 sm:flex-row sm:flex-wrap sm:justify-end sm:gap-2 sm:space-x-0 sm:border-0 sm:bg-transparent sm:pt-0 sm:[&>*]:w-auto',
         className,
       )}
       {...props}

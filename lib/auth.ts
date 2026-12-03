@@ -5,6 +5,7 @@ import { CONTA_PADRAO, criarContaIsolada, garantirContaPadrao } from '@/lib/cont
 import { prisma } from '@/lib/db'
 import {
   SESSION_COOKIE,
+  SESSION_COOKIE_LEGACY,
   assinarSessao,
   opcoesCookieSessao,
   verificarSessao,
@@ -139,20 +140,34 @@ export async function definirCookieSessao(
   })
   const h = await headersDaRequisicao(req)
   const jar = await cookies()
-  jar.set(SESSION_COOKIE, token, opcoesCookieSessao(h))
+  const opts = opcoesCookieSessao(h)
+  jar.set(SESSION_COOKIE, token, opts)
+  // Remove cookie legado após gravar o novo
+  jar.set(SESSION_COOKIE_LEGACY, '', { ...opts, maxAge: 0 })
 }
 
 export async function limparCookieSessao(req?: Request | Headers | null) {
   const h = await headersDaRequisicao(req)
   const jar = await cookies()
-  jar.set(SESSION_COOKIE, '', { ...opcoesCookieSessao(h), maxAge: 0 })
+  const opts = { ...opcoesCookieSessao(h), maxAge: 0 }
+  jar.set(SESSION_COOKIE, '', opts)
+  jar.set(SESSION_COOKIE_LEGACY, '', opts)
 }
 
 export async function lerSessaoServidor(): Promise<SessionPayload | null> {
   try {
     const jar = await cookies()
-    const token = jar.get(SESSION_COOKIE)?.value
-    return verificarSessao(token)
+    const token =
+      jar.get(SESSION_COOKIE)?.value || jar.get(SESSION_COOKIE_LEGACY)?.value
+    const sessao = await verificarSessao(token)
+    // Migra cookie legado → farmpro_session quando ainda só existe o antigo
+    if (sessao && !jar.get(SESSION_COOKIE)?.value && jar.get(SESSION_COOKIE_LEGACY)?.value) {
+      const h = await headers()
+      const opts = opcoesCookieSessao(h)
+      jar.set(SESSION_COOKIE, token!, opts)
+      jar.set(SESSION_COOKIE_LEGACY, '', { ...opts, maxAge: 0 })
+    }
+    return sessao
   } catch {
     // Prerender / cookies() fora de request → trata como sem sessão
     return null

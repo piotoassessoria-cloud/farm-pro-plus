@@ -6,23 +6,23 @@
   --foreground: #1d201f;
   --card: #ffffff;
   --card-foreground: #1d201f;
-  --primary: #1fa34a;
-  --primary-hover: #1a8f40;
+  --primary: #D97706;
+  --primary-hover: #B45309;
   --primary-foreground: #ffffff;
   --secondary: #eceeed;
   --secondary-foreground: #3c4240;
   --muted: #f1f3f2;
   --muted-foreground: #5b625f;
-  --accent: #e8f7ee;
-  --accent-foreground: #1a8f40;
+  --accent: #FFFBEB;
+  --accent-foreground: #92400E;
   --destructive: #d93025;
   --destructive-foreground: #ffffff;
   --border: #e3e6e4;
   --input: #d7dbd8;
-  --ring: #1fa34a;
-  --sidebar: #2b2f2d;
+  --ring: #D97706;
+  --sidebar: #0F2537;
   --sidebar-foreground: #ffffff;
-  --sidebar-active: #1d201f;
+  --sidebar-active: #D97706;
 }
 
 @theme inline {

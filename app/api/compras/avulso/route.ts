@@ -6,6 +6,7 @@ import {
   processarAvulsoTransporte,
 } from '@/lib/compras-avulso'
 import { listarPedidosCompra } from '@/lib/persistencia-modulos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   const destino = String(corpo.destino || '').toUpperCase()
@@ -59,23 +60,17 @@ export async function POST(request: Request) {
         valor: Number(corpo.valor) || 0,
         veiculoPlaca: String(corpo.veiculoPlaca || ''),
         categoria: String(corpo.categoria || 'OUTROS'),
-        quantidade:
-          corpo.litros == null && corpo.quantidade == null
-            ? undefined
-            : Number(corpo.litros ?? corpo.quantidade),
+        quantidade: corpo.litros == null && corpo.quantidade == null ? undefined : Number(corpo.litros ?? corpo.quantidade),
         valorLitro: corpo.valorLitro == null ? undefined : Number(corpo.valorLitro),
-        hodometroKm:
-          corpo.hodometro == null && corpo.hodometroKm == null
-            ? null
-            : Number(corpo.hodometro ?? corpo.hodometroKm),
+        hodometroKm: corpo.hodometro == null && corpo.hodometroKm == null ? null : Number(corpo.hodometro ?? corpo.hodometroKm),
         tanqueCheio: corpo.tanqueCheio !== false,
         statusPagamento: corpo.statusPagamento ? String(corpo.statusPagamento) : undefined,
       })
       return Response.json({ ok: true, ...resultado })
     }
-    return Response.json({ ok: false, erro: 'Destino inválido.' }, { status: 400 })
+    return jsonErro(400, 'Destino inválido.')
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao processar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

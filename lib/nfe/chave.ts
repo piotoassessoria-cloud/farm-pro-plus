@@ -28,6 +28,23 @@ export function documentoChave(documento: string): string {
   return documento.replace(/\D/g, '').padStart(14, '0').slice(-14)
 }
 
+/** CPF (11) ou CNPJ (14) limpo; string vazia se incompleto. */
+export function documentoFiscalValido(documento: string | null | undefined): string {
+  const digitos = (documento || '').replace(/\D/g, '')
+  if (digitos.length === 11 || digitos.length === 14) return digitos
+  return ''
+}
+
+/** Recupera CPF/CNPJ embutido na chave (posições 7–20). */
+export function documentoDaChaveAcesso(chave: string | null | undefined): string {
+  const digitos = (chave || '').replace(/\D/g, '')
+  if (digitos.length < 20) return ''
+  const bloco = digitos.slice(6, 20)
+  if (/^0{3}\d{11}$/.test(bloco)) return bloco.slice(3)
+  if (/^\d{14}$/.test(bloco) && !/^0+$/.test(bloco)) return bloco
+  return ''
+}
+
 /** Série da NF-e: CPF (produtor) usa faixa 920–969 (NT 2018.001); CNPJ usa 1–889. */
 export function serieDoEmitente(documento: string, serieInformada?: number): number {
   const doc = documento.replace(/\D/g, '')

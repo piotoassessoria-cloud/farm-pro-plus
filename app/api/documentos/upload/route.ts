@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
-import { criarDocumento, salvarArquivoDocumento, vinculosDeFormData } from '@/lib/documentos'
+import { criarDocumento, salvarArquivoDocumento } from '@/lib/documentos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
   const gate = await exigirSessao()
@@ -9,12 +10,12 @@ export async function POST(request: Request) {
   try {
     form = await request.formData()
   } catch {
-    return Response.json({ ok: false, erro: 'FormData inválido.' }, { status: 400 })
+    return jsonErro(400, 'FormData inválido.')
   }
 
   const file = form.get('arquivo')
   if (!(file instanceof File)) {
-    return Response.json({ ok: false, erro: 'Envie o arquivo (PDF, PNG, JPG ou WebP).' }, { status: 400 })
+    return jsonErro(400, 'Envie o arquivo (PDF, PNG, JPG ou WebP).')
   }
 
   try {
@@ -35,14 +36,11 @@ export async function POST(request: Request) {
       propriedadeId: form.get('propriedadeId') ? String(form.get('propriedadeId')) : null,
       veiculoId: form.get('veiculoId') ? String(form.get('veiculoId')) : null,
       funcionarioId: form.get('funcionarioId') ? String(form.get('funcionarioId')) : null,
-      vinculos: ['CONTRATOS', 'PROPRIEDADES'].includes(String(form.get('categoria') || ''))
-        ? vinculosDeFormData(form)
-        : undefined,
       contaId: gate.contaId,
     })
     return Response.json({ ok: true, documento })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha no upload.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }

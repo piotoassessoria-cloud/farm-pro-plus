@@ -93,8 +93,37 @@ export function calcularIcms(entrada: {
     }
   }
 
+  // CST 90 — Outras (ex.: transferência de ativo imobilizado). Sem alíquota = sem ICMS próprio.
+  if (cst === '90') {
+    const aliquota = entrada.aliquota ?? 0
+    if (aliquota > 0) {
+      if (aliquota > 100) {
+        throw new Error('Informe a alíquota de ICMS até 100 para o CST 90.')
+      }
+      const base = liquido
+      const icms = Math.round((base * aliquota) / 100)
+      const fcp = grupoFcp(base, entrada.aliquotaFcp)
+      return {
+        baseCentavos: base,
+        icmsCentavos: icms,
+        desoneradoCentavos: 0,
+        fcpCentavos: fcp.centavos,
+        aliquota,
+        xml: `<ICMS90><orig>0</orig><CST>90</CST><modBC>3</modBC><vBC>${centavos(base)}</vBC><pICMS>${aliquota.toFixed(2)}</pICMS><vICMS>${centavos(icms)}</vICMS>${fcp.xml}</ICMS90>`,
+      }
+    }
+    return {
+      baseCentavos: 0,
+      icmsCentavos: 0,
+      desoneradoCentavos: 0,
+      fcpCentavos: 0,
+      aliquota: 0,
+      xml: `<ICMS90><orig>0</orig><CST>90</CST></ICMS90>`,
+    }
+  }
+
   if (!['40', '41', '50'].includes(cst)) {
-    throw new Error(`O CST ${cst || 'vazio'} ainda não entra na transmissão. Use 00, 20, 40, 41, 50, 51 ou 60.`)
+    throw new Error(`O CST ${cst || 'vazio'} ainda não entra na transmissão. Use 00, 20, 40, 41, 50, 51, 60 ou 90.`)
   }
 
   if (entrada.desonerado) {
