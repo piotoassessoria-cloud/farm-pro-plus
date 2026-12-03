@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDe, nomeAmbiente } from '@/lib/ambiente'
 import { MODELOS_CARTA_CORRECAO } from '@/lib/sefaz-defaults'
 import type { RetornoSefaz } from '@/lib/nfe/tipos'
@@ -158,13 +159,37 @@ async function transmitirCarta(nota: NotaFiscalEmitida, correcao: string, sequen
         ambiente: ambienteDe(nota.ambiente),
       }),
     })
-    const retorno = (await resposta.json()) as RetornoSefaz
+    let retorno: RetornoSefaz
+    try {
+      retorno = (await resposta.json()) as RetornoSefaz
+    } catch {
+      return {
+        autorizado: false,
+        cStat: '',
+        xMotivo: await mensagemErroResposta(resposta, 'A carta de correção não devolveu uma resposta da SEFAZ.'),
+      }
+    }
+    if (!resposta.ok) {
+      const motivo =
+        mensagemDePayload(retorno) ||
+        (await mensagemErroResposta(resposta, 'Não foi possível enviar a carta de correção.'))
+      return { autorizado: false, cStat: String(retorno?.cStat || ''), xMotivo: motivo }
+    }
     if (!retorno || typeof retorno.xMotivo !== 'string') {
-      return { autorizado: false, cStat: '', xMotivo: 'A carta de correção não devolveu uma resposta da SEFAZ.' }
+      const motivo = mensagemDePayload(retorno)
+      return {
+        autorizado: false,
+        cStat: String((retorno as RetornoSefaz | undefined)?.cStat || ''),
+        xMotivo: motivo || 'A carta de correção não devolveu uma resposta da SEFAZ.',
+      }
     }
     return retorno
-  } catch {
-    return { autorizado: false, cStat: '', xMotivo: 'Não foi possível falar com o serviço de carta de correção.' }
+  } catch (erro) {
+    return {
+      autorizado: false,
+      cStat: '',
+      xMotivo: mensagemErroCatch(erro, 'Não foi possível falar com o serviço de carta de correção.'),
+    }
   }
 }
 

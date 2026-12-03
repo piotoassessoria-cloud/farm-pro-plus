@@ -8,13 +8,14 @@ import {
   upsertFuncionario,
 } from '@/lib/persistencia-modulos'
 import { metricasRh, type ApontamentoDto, type FuncionarioDto } from '@/lib/rh'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
   const [funcionarios, apontamentos] = await Promise.all([
     listarFuncionarios(gate.contaId),
-    listarApontamentos(gate.contaId),
+    listarApontamentos(),
   ])
   const funcs: FuncionarioDto[] = funcionarios.map((f) => ({
     id: f.id,
@@ -24,11 +25,6 @@ export async function GET() {
     tipoContrato: f.tipoContrato,
     valorDiaria: f.valorDiaria,
     salarioFixo: f.salarioFixo,
-    tipoRemuneracao: f.tipoRemuneracao,
-    percentualComissao: f.percentualComissao,
-    baseComissao: f.baseComissao,
-    centroCustoId: f.centroCustoId,
-    safraId: f.safraId,
     createdAt: f.createdAt.toISOString(),
     updatedAt: f.updatedAt.toISOString(),
   }))
@@ -39,8 +35,6 @@ export async function GET() {
     descricaoTarefa: a.descricaoTarefa,
     valorPago: a.valorPago,
     statusPagamento: a.statusPagamento,
-    centroCustoId: a.centroCustoId,
-    safraId: a.safraId,
     funcionario: a.funcionario,
     createdAt: a.createdAt.toISOString(),
     updatedAt: a.updatedAt.toISOString(),
@@ -50,59 +44,52 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   let corpo: { entidade?: string; dado?: Record<string, unknown> }
   try {
     corpo = (await request.json()) as { entidade?: string; dado?: Record<string, unknown> }
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   const entidade = corpo.entidade
   const dado = corpo.dado
   if (!entidade || !dado || typeof dado !== 'object') {
-    return Response.json({ ok: false, erro: 'Informe entidade e dado.' }, { status: 400 })
+    return jsonErro(400, 'Informe entidade e dado.')
   }
   try {
     if (entidade === 'funcionario') {
-      const item = await upsertFuncionario({
-        ...(dado as Parameters<typeof upsertFuncionario>[0]),
-        contaId: gate.contaId,
-      })
+      const item = await upsertFuncionario(dado as Parameters<typeof upsertFuncionario>[0])
       return Response.json({ ok: true, item })
     }
     if (entidade === 'apontamento') {
       const item = await upsertApontamento(dado as Parameters<typeof upsertApontamento>[0])
       return Response.json({ ok: true, item })
     }
-    return Response.json({ ok: false, erro: 'Entidade desconhecida.' }, { status: 400 })
+    return jsonErro(400, 'Entidade desconhecida.')
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
 export async function DELETE(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   const { searchParams } = new URL(request.url)
   const entidade = searchParams.get('entidade')
   const id = searchParams.get('id')
   if (!entidade || !id) {
-    return Response.json({ ok: false, erro: 'Informe entidade e id.' }, { status: 400 })
+    return jsonErro(400, 'Informe entidade e id.')
   }
   try {
     if (entidade === 'funcionario') {
-      await excluirFuncionario(id, gate.contaId)
+      await excluirFuncionario(id)
       return Response.json({ ok: true })
     }
     if (entidade === 'apontamento') {
-      await excluirApontamento(id, gate.contaId)
+      await excluirApontamento(id)
       return Response.json({ ok: true })
     }
-    return Response.json({ ok: false, erro: 'Entidade desconhecida.' }, { status: 400 })
+    return jsonErro(400, 'Entidade desconhecida.')
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

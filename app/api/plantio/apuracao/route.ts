@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { apurarSafra, apurarSafrasConta } from '@/lib/persistencia-modulos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -11,7 +12,7 @@ export async function GET(request: Request) {
   if (safraId) {
     const apuracao = await apurarSafra(safraId, gate.contaId)
     if (!apuracao) {
-      return Response.json({ ok: false, erro: 'Safra não encontrada nesta conta.' }, { status: 404 })
+      return jsonErro(404, 'Safra não encontrada nesta conta.')
     }
     return Response.json({ ok: true, apuracao })
   }

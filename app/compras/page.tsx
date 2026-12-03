@@ -12,11 +12,10 @@ import {
   ListCardHeader,
   ListCardMeta,
   PageShell,
-  PageTitle,
   Panel,
-  PrimaryButton,
   Toast,
 } from '@/components/cadastro-ui'
+import { BtnOutline, BtnPrimary, KpiCard, KpiGrid, PageHeader } from '@/components/padrao'
 import { CertificadoBannerBloqueante } from '@/components/certificado-alerta'
 import { ManifestacaoDialog } from '@/components/nota-fiscal/manifestacao-dialog'
 import {
@@ -30,6 +29,7 @@ import { buscarNotasContra, carregarNotasContraApi } from '@/lib/notas-contra'
 import { formatBRL } from '@/lib/invoices'
 import { formatDataBr } from '@/lib/plantio'
 import { entrarNaContaEIr } from '@/lib/trocar-conta-ativa'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type StatusProc =
   | 'PENDENTE'
@@ -97,7 +97,9 @@ export default function ComprasPage() {
         carregarNotasContraApi({ todasContas }),
         fetch('/api/compras/avulso', { cache: 'no-store' }),
       ])
-      const json = (await resAvulso.json()) as { pedidosAvulsos?: PedidoAvulso[] }
+      if (!resAvulso.ok) throw new Error(await mensagemErroResposta(resAvulso, 'Falha ao carregar avulsos.'))
+      const json = (await resAvulso.json()) as { ok?: boolean; pedidosAvulsos?: PedidoAvulso[] }
+      if (json.ok === false) throw new Error(mensagemDePayload(json) || 'Falha ao carregar avulsos.')
 
       const lista: LinhaNfe[] = contra
         .map((n) => {
@@ -112,7 +114,7 @@ export default function ComprasPage() {
             emitente: n.emitente,
             valor: n.valor,
             status,
-            temXml: Boolean(n.xmlContra),
+            temXml: /<(?:\w+:)?nfeProc\b/i.test(n.xmlContra || '') || /<(?:\w+:)?NFe\b/i.test(n.xmlContra || ''),
             cancelada: n.situacao === 'Cancelada',
             produtorId: n.produtorId || '',
             contaId: n.contaId || '',
@@ -129,7 +131,7 @@ export default function ComprasPage() {
       setLinhas(lista)
       setAvulsos(todasContas ? [] : json.pedidosAvulsos || [])
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao carregar compras.')
+      avisar(mensagemErroCatch(error, 'Falha ao carregar compras.'))
     } finally {
       setCarregando(false)
     }
@@ -150,14 +152,17 @@ export default function ComprasPage() {
           erro?: string
           mensagem?: string
         }
-        if (!res.ok || !json.ok) {
-          avisar(json.erro || json.mensagem || 'Não foi possível baixar o XML.')
+        if (!res.ok || json.ok === false) {
+          avisar(
+            mensagemDePayload(json) ||
+              (await mensagemErroResposta(res, 'Não foi possível baixar o XML.')),
+          )
           return
         }
         avisar(json.mensagem || 'XML baixado.')
         await montarLista()
-      } catch {
-        avisar('Falha de rede ao baixar o XML.')
+      } catch (erro) {
+        avisar(mensagemErroCatch(erro, 'Falha ao baixar o XML.'))
       } finally {
         setBaixandoXml(null)
       }
@@ -170,8 +175,8 @@ export default function ComprasPage() {
     function onAtualizar() {
       void montarLista()
     }
-    window.addEventListener('agronota:notas-atualizadas', onAtualizar)
-    return () => window.removeEventListener('agronota:notas-atualizadas', onAtualizar)
+    window.addEventListener('farmpro:notas-atualizadas', onAtualizar)
+    return () => window.removeEventListener('farmpro:notas-atualizadas', onAtualizar)
   }, [montarLista])
 
   async function sincronizarSefaz() {
@@ -188,7 +193,8 @@ export default function ComprasPage() {
         rodadas += 1
         const r = await buscarNotasContra()
         ultimaMsg = r.mensagem
-        ultimoErro = Boolean(r.erro) || r.cStat === '656'
+        // 656 com NSU em dia não é falha dura — só throttle (servidor já marca erro=false).
+        ultimoErro = Boolean(r.erro)
         aindaHaBacklog = Boolean(r.aindaHaBacklog) && !r.erro && r.cStat !== '656'
         setAvisoSefaz({
           texto: aindaHaBacklog ? `${r.mensagem} (rodada ${rodadas}/3…)` : r.mensagem,
@@ -222,10 +228,15 @@ export default function ComprasPage() {
         body: JSON.stringify({ contaIds, limitePorConta: 12 }),
       })
       const json = (await res.json()) as { ok?: boolean; mensagem?: string; erro?: string }
-      avisar(json.mensagem || json.erro || 'Lote concluído.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao baixar XMLs em lote.')),
+        )
+      }
+      avisar(json.mensagem || mensagemDePayload(json) || 'Lote concluído.')
       await montarLista()
-    } catch {
-      avisar('Falha ao baixar XMLs em lote.')
+    } catch (erro) {
+      avisar(mensagemErroCatch(erro, 'Falha ao baixar XMLs em lote.'))
     } finally {
       setBaixandoLote(false)
     }
@@ -255,11 +266,14 @@ export default function ComprasPage() {
           body: JSON.stringify({ contaId: n.contaId }),
         })
         const tj = (await trocar.json()) as { ok?: boolean; erro?: string }
-        if (!trocar.ok || !tj.ok) {
-          avisar(tj.erro || 'Não foi possível entrar na fazenda da nota.')
+        if (!trocar.ok || tj.ok === false) {
+          avisar(
+            mensagemDePayload(tj) ||
+              (await mensagemErroResposta(trocar, 'Não foi possível entrar na fazenda da nota.')),
+          )
           return
         }
-        window.dispatchEvent(new Event('agronota:conta-ativa'))
+        window.dispatchEvent(new Event('farmpro:conta-ativa'))
       }
       const res = await fetch(`/api/notas/recebidas/${encodeURIComponent(n.chave)}`, {
         cache: 'no-store',
@@ -270,8 +284,11 @@ export default function ComprasPage() {
         erro?: string
       }
       const xml = json.nota?.payloadXml?.trim()
-      if (!res.ok || !json.ok || !xml) {
-        avisar(json.erro || 'XML não disponível nesta nota.')
+      if (!res.ok || json.ok === false || !xml) {
+        avisar(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'XML não disponível nesta nota.')),
+        )
         return
       }
       const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' })
@@ -281,8 +298,8 @@ export default function ComprasPage() {
       a.download = `NFe-${n.chave}.xml`
       a.click()
       URL.revokeObjectURL(url)
-    } catch {
-      avisar('Falha ao baixar o XML.')
+    } catch (erro) {
+      avisar(mensagemErroCatch(erro, 'Falha ao baixar o XML.'))
     }
   }
 
@@ -318,24 +335,25 @@ export default function ComprasPage() {
   return (
     <PageShell>
       <CertificadoBannerBloqueante contexto="sincronização SEFAZ / Compras" />
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
-        <div className="min-w-0">
-          <PageTitle>Compras</PageTitle>
-          <p className="mt-1 text-sm text-muted-foreground">
-            NF-e recebidas (SEFAZ): decida fazenda, transportes ou não utilizar; também lançamentos
-            avulsos sem nota.
-          </p>
-        </div>
-        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
-          <GhostButton onClick={() => void sincronizarSefaz()} disabled={buscandoSefaz || escopo === 'todas'}>
+      <PageHeader
+        title="Compras"
+        description="NF-e recebidas (SEFAZ): decida fazenda, transportes ou não utilizar; também lançamentos avulsos sem nota."
+        actions={
+          <BtnOutline
+            tone="emerald"
+            onClick={() => void sincronizarSefaz()}
+            disabled={buscandoSefaz || escopo === 'todas'}
+          >
             {buscandoSefaz ? (
-              <Loader2 className="mr-1 inline size-4 animate-spin" />
+              <Loader2 className="size-4 animate-spin" />
             ) : (
-              <RefreshCw className="mr-1 inline size-4" />
+              <RefreshCw className="size-4" />
             )}
             {buscandoSefaz ? 'Sincronizando…' : 'Sincronizar SEFAZ'}
-          </GhostButton>
-          <PrimaryButton
+          </BtnOutline>
+        }
+        primaryAction={
+          <BtnPrimary
             onClick={() => {
               void (async () => {
                 if (!(await confirmarAcaoNaContaAtiva('Lançar compra avulsa'))) return
@@ -343,11 +361,18 @@ export default function ComprasPage() {
               })()
             }}
           >
-            <Plus className="mr-1 inline size-4" />
+            <Plus className="size-4" />
             Lançar Compra Avulsa
-          </PrimaryButton>
-        </div>
-      </div>
+          </BtnPrimary>
+        }
+      />
+
+      <KpiGrid className="mt-2">
+        <KpiCard label="Pendentes" value={String(resumo.pendentes)} tone="amber" />
+        <KpiCard label="Aguardando XML" value={String(resumo.aguardandoXml)} tone="sky" />
+        <KpiCard label="Fazenda" value={String(resumo.fazenda)} tone="emerald" />
+        <KpiCard label="Frota" value={String(resumo.frota)} tone="violet" icon={ShoppingCart} />
+      </KpiGrid>
 
       {avisoSefaz ? (
         <div
@@ -748,8 +773,14 @@ function rotuloStatus(status: string, temXml: boolean) {
   if (status === 'PROCESSADA_FAZENDA') return 'Fazenda'
   if (status === 'PROCESSADA_TRANSPORTE') return 'Frota'
   if (status === 'IGNORADA_PESSOAL') return 'Pessoal'
-  if (!temXml || status === 'AGUARDANDO_XML') return 'Aguardando XML'
-  if (status === 'XML_COMPLETO' || status === 'EM_REVISAO' || status === 'PENDENTE') {
+  // XML completo manda — mesmo se o status ficou preso em AGUARDANDO_XML.
+  if (!temXml) return 'Aguardando XML'
+  if (
+    status === 'XML_COMPLETO' ||
+    status === 'EM_REVISAO' ||
+    status === 'PENDENTE' ||
+    status === 'AGUARDANDO_XML'
+  ) {
     return 'Pronto para Triagem'
   }
   return 'Pendente'
@@ -760,8 +791,13 @@ function badgeClass(status: string, temXml: boolean) {
     return 'bg-emerald-100 text-emerald-800'
   }
   if (status === 'IGNORADA_PESSOAL') return 'bg-slate-200 text-slate-700'
-  if (!temXml || status === 'AGUARDANDO_XML') return 'bg-amber-100 text-amber-900'
-  if (status === 'XML_COMPLETO' || status === 'EM_REVISAO' || status === 'PENDENTE') {
+  if (!temXml) return 'bg-amber-100 text-amber-900'
+  if (
+    status === 'XML_COMPLETO' ||
+    status === 'EM_REVISAO' ||
+    status === 'PENDENTE' ||
+    status === 'AGUARDANDO_XML'
+  ) {
     return 'bg-sky-100 text-sky-900'
   }
   return 'bg-slate-100 text-slate-700'

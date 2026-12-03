@@ -15,16 +15,18 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AgroNota",
-  description: "ERP e emissor de NF-e para produtor rural",
-  applicationName: "AgroNota ERP",
+  title: "Farm Pro + | Gestão Rural, Fiscal & Frota",
+  description:
+    "Farm Pro + — gestão rural, emissão fiscal (NF-e, CT-e, MDF-e) e controle de frota para o produtor.",
+  applicationName: "Farm Pro +",
   appleWebApp: {
     capable: true,
-    title: "AgroNota",
+    title: "Farm Pro +",
     statusBarStyle: "black-translucent",
   },
   icons: {
     icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],

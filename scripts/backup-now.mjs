@@ -24,7 +24,7 @@ function nomeZip(agora = new Date()) {
   const hh = String(agora.getHours()).padStart(2, '0')
   const mm = String(agora.getMinutes()).padStart(2, '0')
   const ss = String(agora.getSeconds()).padStart(2, '0')
-  return `agronota-backup-${y}-${m}-${d}-${hh}${mm}${ss}.zip`
+  return `farmpro-backup-${y}-${m}-${d}-${hh}${mm}${ss}.zip`
 }
 
 function run(cmd, args) {
@@ -84,14 +84,18 @@ async function main() {
     }
     await fs.writeFile(
       path.join(staging, 'MANIFEST.json'),
-      JSON.stringify({ app: 'agronota', geradoEm: agora.toISOString(), via: 'cli' }, null, 2),
+      JSON.stringify({ app: 'farmpro', geradoEm: agora.toISOString(), via: 'cli' }, null, 2),
     )
 
     console.log('[backup] compactando…')
     await zipDir(staging, zipPath)
 
     const entries = (await fs.readdir(PASTA_BACKUPS))
-      .filter((n) => n.startsWith('agronota-backup-') && n.endsWith('.zip'))
+      .filter(
+        (n) =>
+          (n.startsWith('farmpro-backup-') || n.startsWith('agronota-backup-')) &&
+          n.endsWith('.zip'),
+      )
       .map((n) => ({ n, p: path.join(PASTA_BACKUPS, n) }))
     const stats = await Promise.all(entries.map(async (e) => ({ ...e, m: (await fs.stat(e.p)).mtimeMs })))
     stats.sort((a, b) => b.m - a.m)

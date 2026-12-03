@@ -15,9 +15,11 @@ import {
   RowIconActions,
   Toast,
 } from '@/components/cadastro-ui'
+import { InputDataBR } from '@/components/padrao'
 import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 import {
   SISTEMAS_PREVENTIVA,
   TIPOS_MANUTENCAO,
@@ -280,7 +282,9 @@ function ManutencaoConteudo() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao gravar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao gravar.')))
+      }
       setAbertoPrev(false)
       avisar(editandoPrev ? 'Preventiva atualizada.' : 'Preventiva lançada.')
       await carregar()
@@ -323,7 +327,9 @@ function ManutencaoConteudo() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar.')))
+      }
       setAbertoCorr(false)
       avisar(editandoCorr ? 'OS atualizada.' : 'OS registrada · custo lançado no financeiro.')
       await carregar()
@@ -339,7 +345,9 @@ function ManutencaoConteudo() {
     try {
       const res = await fetch(`/api/transportes/manutencoes?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('OS excluída.')
       await carregar()
     } catch (error) {
@@ -352,7 +360,9 @@ function ManutencaoConteudo() {
     try {
       const res = await fetch(`/api/transportes/preventivas?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       avisar('Excluído.')
       await carregar()
     } catch (error) {
@@ -754,11 +764,10 @@ function ManutencaoConteudo() {
               <span className="text-sm font-semibold">
                 Data <span className="text-destructive">*</span>
               </span>
-              <input
-                type="date"
+              <InputDataBR
                 value={formPrev.data}
-                onChange={(e) => setFormPrev((f) => ({ ...f, data: e.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                onChange={(data) => setFormPrev((f) => ({ ...f, data }))}
+                className="mt-1.5"
               />
             </label>
             <label className="block">
@@ -818,13 +827,12 @@ function ManutencaoConteudo() {
             {formPrev.sistema === 'ELETRICA' || formPrev.validadeEm ? (
               <label className="block">
                 <span className="text-sm font-semibold">Validade</span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={formPrev.validadeEm}
-                  onChange={(e) =>
-                    setFormPrev((f) => ({ ...f, validadeEm: e.target.value, kmTroca: '' }))
+                  onChange={(validadeEm) =>
+                    setFormPrev((f) => ({ ...f, validadeEm, kmTroca: '' }))
                   }
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                  className="mt-1.5"
                 />
               </label>
             ) : (
@@ -915,11 +923,10 @@ function ManutencaoConteudo() {
                 <span className="text-sm font-semibold">
                   Data <span className="text-destructive">*</span>
                 </span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={formCorr.data}
-                  onChange={(event) => setFormCorr((a) => ({ ...a, data: event.target.value }))}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                  onChange={(data) => setFormCorr((a) => ({ ...a, data }))}
+                  className="mt-1.5"
                 />
               </label>
               <Field
@@ -938,17 +945,16 @@ function ManutencaoConteudo() {
               {ehManutencaoPorValidade(formCorr.tipo) ? (
                 <label className="block">
                   <span className="text-sm font-semibold">Validade</span>
-                  <input
-                    type="date"
+                  <InputDataBR
                     value={formCorr.proximaRevisaoData}
-                    onChange={(e) =>
+                    onChange={(proximaRevisaoData) =>
                       setFormCorr((a) => ({
                         ...a,
-                        proximaRevisaoData: e.target.value,
+                        proximaRevisaoData,
                         proximaRevisaoKm: '',
                       }))
                     }
-                    className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
+                    className="mt-1.5"
                   />
                 </label>
               ) : (

@@ -1,41 +1,26 @@
-import { exigirSessao } from '@/lib/auth'
 import { listarViagens, upsertViagem } from '@/lib/persistencia-transportes'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
-  try {
-    const viagens = await listarViagens(gate.contaId)
-    return Response.json({ viagens })
-  } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao listar viagens.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
-  }
+  const viagens = await listarViagens()
+  return Response.json({ viagens })
 }
 
 export async function POST(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   let dado: Record<string, unknown>
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (!dado?.veiculoId || !dado?.origem || !dado?.destino || !dado?.tipoCarga || !dado?.dataSaida) {
-    return Response.json(
-      { ok: false, erro: 'Informe veículo, origem, destino, tipo de carga e data de saída.' },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Informe veículo, origem, destino, tipo de carga e data de saída.')
   }
   try {
-    const item = await upsertViagem({
-      ...(dado as Parameters<typeof upsertViagem>[0]),
-      contaId: gate.contaId,
-    })
+    const item = await upsertViagem(dado as Parameters<typeof upsertViagem>[0])
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

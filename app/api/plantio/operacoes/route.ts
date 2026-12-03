@@ -1,42 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
-import {
-  atualizarOperacaoComBaixa,
-  excluirOperacao,
-  listarOperacoes,
-  registrarOperacaoComBaixa,
-  SaldoInsuficienteError,
-  type InsumoOperacaoInput,
-} from '@/lib/persistencia-modulos'
-
-function parseInsumos(dado: Record<string, unknown>): InsumoOperacaoInput[] {
-  if (Array.isArray(dado.insumos) && dado.insumos.length > 0) {
-    return dado.insumos.map((raw) => {
-      const item = raw as Record<string, unknown>
-      return {
-        itemEstoqueId: String(item.itemEstoqueId || ''),
-        modo: item.modo === 'dose_ha' ? 'dose_ha' : 'total',
-        quantidade: item.quantidade != null ? Number(item.quantidade) : undefined,
-        dosePorHectare: item.dosePorHectare != null ? Number(item.dosePorHectare) : undefined,
-      }
-    })
-  }
-  if (dado.itemEstoqueId) {
-    return [
-      {
-        itemEstoqueId: String(dado.itemEstoqueId),
-        modo: dado.modo === 'dose_ha' ? 'dose_ha' : 'total',
-        quantidade:
-          dado.quantidadeAplicada != null
-            ? Number(dado.quantidadeAplicada)
-            : dado.quantidade != null
-              ? Number(dado.quantidade)
-              : undefined,
-        dosePorHectare: dado.dosePorHectare != null ? Number(dado.dosePorHectare) : undefined,
-      },
-    ]
-  }
-  return []
-}
+import { excluirOperacao, listarOperacoes, registrarOperacaoComBaixa } from '@/lib/persistencia-modulos'
+import { jsonErro, type StatusErroHttp } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -63,18 +27,23 @@ export async function POST(request: Request) {
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
-  for (const chave of ['safraId', 'talhaoId', 'tipoOperacao', 'dataOperacao'] as const) {
+  const obrigatorios = ['safraId', 'talhaoId', 'tipoOperacao', 'dataOperacao', 'itemEstoqueId', 'quantidadeAplicada'] as const
+  for (const chave of obrigatorios) {
     if (dado[chave] == null || dado[chave] === '') {
-      return Response.json({ ok: false, erro: `Campo obrigatório: ${chave}.` }, { status: 400 })
+      return jsonErro(400, `Campo obrigatório: ${chave}.`)
     }
   }
 
-  const insumos = parseInsumos(dado)
-  if (!insumos.length) {
-    return Response.json({ ok: false, erro: 'Informe ao menos um insumo do estoque.' }, { status: 400 })
+  // Garante que a safra pertence à conta
+  const { prisma } = await import('@/lib/db')
+  const safra = await prisma.safra.findFirst({
+    where: { id: String(dado.safraId), contaId: gate.contaId },
+  })
+  if (!safra) {
+    return jsonErro(404, 'Safra não encontrada nesta conta.')
   }
 
   try {
@@ -85,83 +54,15 @@ export async function POST(request: Request) {
       tipoOperacao: String(dado.tipoOperacao),
       dataOperacao: String(dado.dataOperacao),
       observacao: dado.observacao ? String(dado.observacao) : null,
-      insumos,
-      permitirSaldoNegativo: Boolean(dado.permitirSaldoNegativo),
+      itemEstoqueId: String(dado.itemEstoqueId),
+      quantidadeAplicada: Number(dado.quantidadeAplicada),
     })
     return Response.json({ ok: true, ...resultado })
   } catch (error) {
-    if (error instanceof SaldoInsuficienteError) {
-      return Response.json(
-        {
-          ok: false,
-          erro: error.message,
-          code: error.code,
-          faltas: error.faltas,
-          exigeConfirmacao: true,
-        },
-        { status: 409 },
-      )
-    }
     const mensagem = error instanceof Error ? error.message : 'Falha ao registrar operação.'
-    const status = mensagem.includes('não encontr') ? 404 : 400
-    return Response.json({ ok: false, erro: mensagem }, { status })
-  }
-}
-
-export async function PUT(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
-
-  let dado: Record<string, unknown>
-  try {
-    dado = (await request.json()) as Record<string, unknown>
-  } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
-  }
-
-  if (!dado.id) {
-    return Response.json({ ok: false, erro: 'Informe o id da operação.' }, { status: 400 })
-  }
-
-  for (const chave of ['safraId', 'talhaoId', 'tipoOperacao', 'dataOperacao'] as const) {
-    if (dado[chave] == null || dado[chave] === '') {
-      return Response.json({ ok: false, erro: `Campo obrigatório: ${chave}.` }, { status: 400 })
-    }
-  }
-
-  const insumos = parseInsumos(dado)
-  if (!insumos.length) {
-    return Response.json({ ok: false, erro: 'Informe ao menos um insumo do estoque.' }, { status: 400 })
-  }
-
-  try {
-    const resultado = await atualizarOperacaoComBaixa({
-      id: String(dado.id),
-      contaId: gate.contaId,
-      safraId: String(dado.safraId),
-      talhaoId: String(dado.talhaoId),
-      tipoOperacao: String(dado.tipoOperacao),
-      dataOperacao: String(dado.dataOperacao),
-      observacao: dado.observacao ? String(dado.observacao) : null,
-      insumos,
-      permitirSaldoNegativo: Boolean(dado.permitirSaldoNegativo),
-    })
-    return Response.json({ ok: true, ...resultado })
-  } catch (error) {
-    if (error instanceof SaldoInsuficienteError) {
-      return Response.json(
-        {
-          ok: false,
-          erro: error.message,
-          code: error.code,
-          faltas: error.faltas,
-          exigeConfirmacao: true,
-        },
-        { status: 409 },
-      )
-    }
-    const mensagem = error instanceof Error ? error.message : 'Falha ao atualizar operação.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    const status: StatusErroHttp =
+      mensagem.includes('Saldo insuficiente') || mensagem.includes('não encontr') ? 400 : 500
+    return jsonErro(status, mensagem)
   }
 }
 
@@ -171,14 +72,20 @@ export async function DELETE(request: Request) {
 
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id da operação.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id da operação.')
+
+  const { prisma } = await import('@/lib/db')
+  const op = await prisma.registroOperacao.findFirst({
+    where: { id, safra: { contaId: gate.contaId } },
+    select: { id: true },
+  })
+  if (!op) return jsonErro(404, 'Operação não encontrada.')
 
   try {
     await excluirOperacao(id, gate.contaId)
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    const status = mensagem.includes('não encontr') ? 404 : 500
-    return Response.json({ ok: false, erro: mensagem }, { status })
+    return jsonErro(500, mensagem)
   }
 }

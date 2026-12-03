@@ -1,53 +1,39 @@
-import { exigirSessao } from '@/lib/auth'
 import { excluirManutencao, listarManutencoes, upsertManutencao } from '@/lib/persistencia-transportes'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
-  try {
-    const manutencoes = await listarManutencoes(gate.contaId)
-    return Response.json({ manutencoes })
-  } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao listar manutenções.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
-  }
+  const manutencoes = await listarManutencoes()
+  return Response.json({ manutencoes })
 }
 
 export async function POST(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   let dado: Record<string, unknown>
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (!dado?.veiculoId || !dado?.tipo || !dado?.descricao || !dado?.data) {
-    return Response.json({ ok: false, erro: 'Informe veículo, tipo, descrição e data.' }, { status: 400 })
+    return jsonErro(400, 'Informe veículo, tipo, descrição e data.')
   }
   try {
-    const item = await upsertManutencao({
-      ...(dado as Parameters<typeof upsertManutencao>[0]),
-      contaId: gate.contaId,
-    })
+    const item = await upsertManutencao(dado as Parameters<typeof upsertManutencao>[0])
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
 export async function DELETE(request: Request) {
-  const gate = await exigirSessao()
-  if (!gate.ok) return gate.response
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id da manutenção.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id da manutenção.')
   try {
-    await excluirManutencao(id, gate.contaId)
+    await excluirManutencao(id)
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

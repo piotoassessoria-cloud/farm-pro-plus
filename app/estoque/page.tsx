@@ -4,20 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Loader2, Plus } from 'lucide-react'
 import {
-  AmountInput,
   Field,
-  GhostButton,
-  Modal,
-  NextButton,
-  PageHeader,
   PageShell,
   Panel,
-  PrimaryButton,
   RowIconActions,
   SearchField,
   Toast,
   Toolbar,
 } from '@/components/cadastro-ui'
+import {
+  BtnPrimary,
+  InputMoedaBR,
+  ModalPadrao,
+  PageHeader,
+} from '@/components/padrao'
 import { FormField } from '@/components/ui/form-field'
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
 import {
@@ -28,7 +28,8 @@ import {
   type ItemEstoqueDto,
   type MovimentacaoEstoqueDto,
 } from '@/lib/estoque'
-import { formatBRL, numeroBr } from '@/lib/plantio'
+import { formatBRL, formatDinheiroBr, numeroBr } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 const itemVazio = {
   nome: '',
@@ -65,7 +66,7 @@ export default function EstoquePage() {
     setCarregando(true)
     try {
       const res = await fetch('/api/estoque', { cache: 'no-store' })
-      if (!res.ok) throw new Error('Não foi possível carregar o estoque.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível carregar o estoque.'))
       const dado = (await res.json()) as { itens: ItemEstoqueDto[]; movimentacoes: MovimentacaoEstoqueDto[] }
       setItens(dado.itens || [])
       setMovimentacoes(dado.movimentacoes || [])
@@ -132,7 +133,11 @@ export default function EstoquePage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar o item.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar o item.')),
+        )
+      }
       setModalItem(false)
       avisar(editando ? 'Item atualizado.' : 'Item cadastrado no estoque.')
       await carregar()
@@ -148,7 +153,9 @@ export default function EstoquePage() {
     try {
       const res = await fetch(`/api/estoque?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')))
+      }
       avisar('Item excluído.')
       await carregar()
     } catch (error) {
@@ -179,7 +186,11 @@ export default function EstoquePage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível registrar a entrada.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível registrar a entrada.')),
+        )
+      }
       setModalEntrada(false)
       avisar('Entrada lançada no estoque.')
       await carregar()
@@ -194,16 +205,14 @@ export default function EstoquePage() {
     <PageShell>
       <PageHeader
         title="Estoque e almoxarifado"
-        description="Cadastre insumos e sementes usados nas operações de campo. A aplicação no talhão dá baixa automática."
+        description="Insumos agrícolas e peças/combustível da frota. Aplicação no talhão dá baixa automática."
         actions={
-          <>
-            <PrimaryButton onClick={() => abrirEntrada()}>Entrada de estoque</PrimaryButton>
-            <PrimaryButton onClick={() => abrirItem()}>
-              <span className="inline-flex items-center gap-2">
-                <Plus className="size-4" /> Novo item
-              </span>
-            </PrimaryButton>
-          </>
+          <BtnPrimary onClick={() => abrirEntrada()}>Entrada de estoque</BtnPrimary>
+        }
+        primaryAction={
+          <BtnPrimary onClick={() => abrirItem()}>
+            <Plus className="size-4" /> Novo item
+          </BtnPrimary>
         }
       />
       <PlantioSubnav />
@@ -297,108 +306,108 @@ export default function EstoquePage() {
         )}
       </Panel>
 
-      {modalItem ? (
-        <Modal
-          title={editando ? 'Editar item' : 'Novo item de estoque'}
-          onClose={() => !salvando && setModalItem(false)}
-          footer={
-            <>
-              <GhostButton onClick={() => setModalItem(false)}>Cancelar</GhostButton>
-              <NextButton onClick={() => void salvarItem()} disabled={salvando}>
-                {salvando ? 'Salvando…' : 'Salvar'}
-              </NextButton>
-            </>
-          }
-        >
-          <div className="grid gap-4">
-            <Field label="Nome" value={formItem.nome} onChange={(nome) => setFormItem((a) => ({ ...a, nome }))} required error={erros && !formItem.nome.trim()} />
-            <label className="block">
-              <span className="text-sm font-semibold">Categoria</span>
-              <select
-                value={formItem.categoria}
-                onChange={(event) => setFormItem((a) => ({ ...a, categoria: event.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
-              >
-                {CATEGORIAS_ESTOQUE.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-sm font-semibold">Unidade</span>
-              <select
-                value={formItem.unidadeMedida}
-                onChange={(event) => setFormItem((a) => ({ ...a, unidadeMedida: event.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
-              >
-                {UNIDADES_ESTOQUE.map((unidade) => (
-                  <option key={unidade} value={unidade}>
-                    {unidade}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Saldo inicial" value={formItem.quantidade} onChange={(quantidade) => setFormItem((a) => ({ ...a, quantidade }))} disabled={Boolean(editando)} />
-              <FormField label="Custo médio">
-                <AmountInput
-                  value={formItem.custoMedio}
-                  onChange={(custoMedio) => setFormItem((a) => ({ ...a, custoMedio }))}
-                />
-              </FormField>
-            </div>
-            {editando ? <p className="text-xs text-muted-foreground">Para aumentar saldo use “Entrada de estoque”.</p> : null}
-          </div>
-        </Modal>
-      ) : null}
-
-      {modalEntrada ? (
-        <Modal
-          title="Entrada de estoque"
-          onClose={() => !salvando && setModalEntrada(false)}
-          footer={
-            <>
-              <GhostButton onClick={() => setModalEntrada(false)}>Cancelar</GhostButton>
-              <NextButton onClick={() => void salvarEntrada()} disabled={salvando || !itens.length}>
-                {salvando ? 'Lançando…' : 'Confirmar entrada'}
-              </NextButton>
-            </>
-          }
-        >
-          <div className="grid gap-4">
-            <label className="block">
-              <span className="text-sm font-semibold">Item</span>
-              <select
-                value={formEntrada.itemId}
-                onChange={(event) => setFormEntrada((a) => ({ ...a, itemId: event.target.value }))}
-                className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:border-primary ${erros && !formEntrada.itemId ? 'border-destructive' : 'border-input'}`}
-              >
-                <option value="">{itens.length ? 'Selecione' : 'Cadastre um item antes'}</option>
-                {itens.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.nome} ({formatQtd(item.quantidade, item.unidadeMedida)})
-                  </option>
-                ))}
-              </select>
-            </label>
+      <ModalPadrao
+        open={modalItem}
+        title={editando ? 'Editar item' : 'Novo item de estoque'}
+        onClose={() => !salvando && setModalItem(false)}
+        onSave={() => void salvarItem()}
+        saving={salvando}
+      >
+        <div className="grid gap-4">
+          <Field
+            label="Nome"
+            value={formItem.nome}
+            onChange={(nome) => setFormItem((a) => ({ ...a, nome }))}
+            required
+            error={erros && !formItem.nome.trim()}
+          />
+          <label className="block">
+            <span className="text-sm font-semibold">Categoria</span>
+            <select
+              value={formItem.categoria}
+              onChange={(event) => setFormItem((a) => ({ ...a, categoria: event.target.value }))}
+              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+            >
+              {CATEGORIAS_ESTOQUE.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-sm font-semibold">Unidade</span>
+            <select
+              value={formItem.unidadeMedida}
+              onChange={(event) => setFormItem((a) => ({ ...a, unidadeMedida: event.target.value }))}
+              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+            >
+              {UNIDADES_ESTOQUE.map((unidade) => (
+                <option key={unidade} value={unidade}>
+                  {unidade}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="Quantidade"
-              value={formEntrada.quantidade}
-              onChange={(quantidade) => setFormEntrada((a) => ({ ...a, quantidade }))}
-              required
-              error={erros && !(numeroBr(formEntrada.quantidade) > 0)}
+              label="Saldo inicial"
+              value={formItem.quantidade}
+              onChange={(quantidade) => setFormItem((a) => ({ ...a, quantidade }))}
+              disabled={Boolean(editando)}
             />
-            <FormField label="Valor unitário">
-              <AmountInput
-                value={formEntrada.valorUnitario}
-                onChange={(valorUnitario) => setFormEntrada((a) => ({ ...a, valorUnitario }))}
+            <FormField label="Custo médio">
+              <InputMoedaBR
+                value={numeroBr(formItem.custoMedio) || 0}
+                onChange={(n) => setFormItem((a) => ({ ...a, custoMedio: formatDinheiroBr(n) }))}
               />
             </FormField>
           </div>
-        </Modal>
-      ) : null}
+          {editando ? (
+            <p className="text-xs text-muted-foreground">Para aumentar saldo use “Entrada de estoque”.</p>
+          ) : null}
+        </div>
+      </ModalPadrao>
+
+      <ModalPadrao
+        open={modalEntrada}
+        title="Entrada de estoque"
+        onClose={() => !salvando && setModalEntrada(false)}
+        onSave={() => void salvarEntrada()}
+        saving={salvando || !itens.length}
+        saveLabel="Confirmar entrada"
+      >
+        <div className="grid gap-4">
+          <label className="block">
+            <span className="text-sm font-semibold">Item</span>
+            <select
+              value={formEntrada.itemId}
+              onChange={(event) => setFormEntrada((a) => ({ ...a, itemId: event.target.value }))}
+              className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:border-primary ${erros && !formEntrada.itemId ? 'border-destructive' : 'border-input'}`}
+            >
+              <option value="">{itens.length ? 'Selecione' : 'Cadastre um item antes'}</option>
+              {itens.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.nome} ({formatQtd(item.quantidade, item.unidadeMedida)})
+                </option>
+              ))}
+            </select>
+          </label>
+          <Field
+            label="Quantidade"
+            value={formEntrada.quantidade}
+            onChange={(quantidade) => setFormEntrada((a) => ({ ...a, quantidade }))}
+            required
+            error={erros && !(numeroBr(formEntrada.quantidade) > 0)}
+          />
+          <FormField label="Valor unitário">
+            <InputMoedaBR
+              value={numeroBr(formEntrada.valorUnitario) || 0}
+              onChange={(n) => setFormEntrada((a) => ({ ...a, valorUnitario: formatDinheiroBr(n) }))}
+            />
+          </FormField>
+        </div>
+      </ModalPadrao>
 
       <Toast message={toast.text} tick={toast.tick} />
     </PageShell>

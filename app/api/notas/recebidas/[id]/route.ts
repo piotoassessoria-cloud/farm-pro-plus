@@ -3,6 +3,7 @@ import {
   atualizarStatusNfeRecebida,
   obterNfeRecebidaPorIdOuChave,
 } from '@/lib/nfe-recebida'
+import { jsonErro, type StatusErroHttp } from '@/lib/api-resposta'
 
 export async function GET(
   _request: Request,
@@ -13,7 +14,7 @@ export async function GET(
 
   const { id } = await context.params
   const nota = await obterNfeRecebidaPorIdOuChave(id, gate.contaId)
-  if (!nota) return Response.json({ ok: false, erro: 'Nota não encontrada.' }, { status: 404 })
+  if (!nota) return jsonErro(404, 'Nota não encontrada.')
   return Response.json({ ok: true, nota })
 }
 
@@ -29,12 +30,12 @@ export async function PATCH(
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   const existente = await obterNfeRecebidaPorIdOuChave(id, gate.contaId)
   if (!existente) {
-    return Response.json({ ok: false, erro: 'Nota não encontrada.' }, { status: 404 })
+    return jsonErro(404, 'Nota não encontrada.')
   }
 
   const statusProcessamento = String(
@@ -60,7 +61,7 @@ export async function PATCH(
     return Response.json({ ok: true, nota })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao atualizar status.'
-    const status = mensagem.includes('não encontrada') ? 404 : 400
-    return Response.json({ ok: false, erro: mensagem }, { status })
+    const status: StatusErroHttp = mensagem.includes('não encontrada') ? 404 : 400
+    return jsonErro(status, mensagem)
   }
 }

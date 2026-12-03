@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { GhostButton, NextButton, PageShell, PageTitle, Panel, PrimaryButton, Toast } from '@/components/cadastro-ui'
 import { EstoqueRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
@@ -16,6 +16,7 @@ import {
   type StatusPagamentoCusto,
   type VeiculoDto,
 } from '@/lib/transportes'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type Destino = 'FAZENDA' | 'TRANSPORTE' | 'PESSOAL'
 
@@ -86,10 +87,9 @@ type NotaProc = {
   produtorId: string
 }
 
-export default function RevisarCompraNfePage() {
-  const params = useParams<{ id: string }>()
+export default function RevisarCompraNfePage({ id }: { id: string }) {
   const router = useRouter()
-  const idParam = String(params?.id || '')
+  const idParam = String(id || '')
 
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
@@ -194,8 +194,11 @@ export default function RevisarCompraNfePage() {
         nota?: NotaProc
         dados?: DadosXml
       }
-      if (!res.ok || !json.ok || !json.nota || !json.dados) {
-        throw new Error(json.erro || 'Falha ao registrar NF-e para revisão.')
+      if (!res.ok || json.ok === false || !json.nota || !json.dados) {
+        throw new Error(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'Falha ao registrar NF-e para revisão.')),
+        )
       }
       if (json.nota.statusProcessamento === 'IGNORADA_PESSOAL') {
         throw new Error(
@@ -263,7 +266,7 @@ export default function RevisarCompraNfePage() {
         }
       } catch (error) {
         if (!cancel) {
-          const msg = error instanceof Error ? error.message : 'Falha ao carregar.'
+          const msg = mensagemErroCatch(error, 'Falha ao carregar.')
           setErroCarga(msg)
           avisar(msg)
         }
@@ -296,8 +299,12 @@ export default function RevisarCompraNfePage() {
           chaveAcesso?: string
           removida?: boolean
         }
-        if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao excluir do Compras.')
-        window.dispatchEvent(new Event('agronota:notas-atualizadas'))
+        if (!res.ok || json.ok === false) {
+          throw new Error(
+            mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao excluir do Compras.')),
+          )
+        }
+        window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
         avisar('Nota excluída da fila de Compras (não utilizada).')
         router.push('/compras')
         return
@@ -349,9 +356,13 @@ export default function RevisarCompraNfePage() {
           }),
         })
         const json = (await res.json()) as { ok?: boolean; erro?: string; nota?: NotaProc }
-        if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao processar fazenda.')
+        if (!res.ok || json.ok === false) {
+          throw new Error(
+            mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao processar fazenda.')),
+          )
+        }
         if (json.nota) setNota(json.nota)
-        window.dispatchEvent(new Event('agronota:notas-atualizadas'))
+        window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
         const soDireta = itens.every((i) => i.destinoFazenda === 'DESPESA_DIRETA')
         avisar(
           soDireta
@@ -396,9 +407,13 @@ export default function RevisarCompraNfePage() {
         nota?: NotaProc
         qtdItens?: number
       }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao processar transporte.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(
+          mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao processar transporte.')),
+        )
+      }
       if (json.nota) setNota(json.nota)
-      window.dispatchEvent(new Event('agronota:notas-atualizadas'))
+      window.dispatchEvent(new Event('farmpro:notas-atualizadas'))
       avisar(
         `NF-e processada: ${json.qtdItens || selecionados.length} custo(s) na frota · Financeiro ${
           statusPagamento === 'PAGO' ? 'Pago' : 'A pagar'
@@ -406,7 +421,7 @@ export default function RevisarCompraNfePage() {
       )
       router.push('/transportes/custos')
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao processar.')
+      avisar(mensagemErroCatch(error, 'Falha ao processar.'))
     } finally {
       setSalvando(false)
     }

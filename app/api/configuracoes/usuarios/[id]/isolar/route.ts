@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { exigirAdmin } from '@/lib/auth'
 import { isolarUsuarioEmNovaConta } from '@/lib/migrar-conta'
+import { jsonErro, type StatusErroHttp } from '@/lib/api-resposta'
 
 type Ctx = { params: Promise<{ id: string }> }
 
@@ -14,10 +15,7 @@ export async function POST(_request: Request, ctx: Ctx) {
 
   const { id } = await ctx.params
   if (id === gate.usuario.id) {
-    return NextResponse.json(
-      { ok: false, erro: 'Não é possível isolar a própria conta de administrador.' },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Não é possível isolar a própria conta de administrador.')
   }
 
   try {
@@ -25,7 +23,7 @@ export async function POST(_request: Request, ctx: Ctx) {
     return NextResponse.json({ ...resultado, ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao isolar conta.'
-    const status = mensagem.includes('não encontr') ? 404 : 400
-    return NextResponse.json({ ok: false, erro: mensagem }, { status })
+    const status: StatusErroHttp = mensagem.includes('não encontr') ? 404 : 400
+    return jsonErro(status, mensagem)
   }
 }

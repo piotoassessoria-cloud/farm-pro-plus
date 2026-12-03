@@ -9,6 +9,7 @@ import {
   PrimaryButton,
   Toast,
 } from '@/components/cadastro-ui'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type BackupInfo = {
   nome: string
@@ -48,7 +49,10 @@ export function BackupAdminScreen() {
         diario?: { disparou?: boolean; nome?: string }
       }
       if (!res.ok) {
-        setErro(json.erro || 'Não foi possível listar os backups.')
+        setErro(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'Não foi possível listar os backups.')),
+        )
         return
       }
       setBackups(json.backups || [])
@@ -57,8 +61,8 @@ export function BackupAdminScreen() {
       if (json.diario?.disparou && json.diario.nome) {
         setToast({ text: `Backup diário automático: ${json.diario.nome}`, tick: Date.now() })
       }
-    } catch {
-      setErro('Falha de rede ao consultar backups.')
+    } catch (erro) {
+      setErro(mensagemErroCatch(erro, 'Não foi possível consultar os backups.'))
     } finally {
       setCarregando(false)
     }
@@ -80,15 +84,15 @@ export function BackupAdminScreen() {
         backups?: BackupInfo[]
         backup?: BackupInfo
       }
-      if (!res.ok || !json.ok) {
-        setErro(json.erro || 'Falha ao gerar backup.')
+      if (!res.ok || json.ok === false) {
+        setErro(mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao gerar backup.')))
         return
       }
       setBackups(json.backups || [])
       setUltimo(json.backup || json.backups?.[0] || null)
       setToast({ text: json.mensagem || 'Backup gerado.', tick: Date.now() })
-    } catch {
-      setErro('Falha de rede ao gerar backup.')
+    } catch (erro) {
+      setErro(mensagemErroCatch(erro, 'Não foi possível gerar o backup.'))
     } finally {
       setGerando(false)
     }

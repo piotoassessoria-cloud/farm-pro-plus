@@ -130,6 +130,8 @@ function Formulario({
     }
     const observacoes = textoComplemento(nota, total)
     const previa = await montarNota(nota, escolhidas, observacoes, total, rascunho)
+    // Grava na hora da reserva — senão o número é queimado se o usuário fechar o preview.
+    gravarNota(previa)
     setTexto(observacoes)
     setRascunho(previa)
     setEditandoTexto(false)
@@ -238,6 +240,7 @@ function Formulario({
               }
               void (async () => {
                 const previa = await montarNota(nota, escolhidas, texto, total, rascunho)
+                gravarNota(previa)
                 setRascunho(previa)
                 setEditandoTexto(false)
                 await abrirPdf(previa)

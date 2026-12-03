@@ -1,3 +1,4 @@
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDe } from '@/lib/ambiente'
 import { carregarContador, smtpPronto } from '@/lib/contador'
 import { arquivosXmlDominio, type NotaXmlExportavel } from '@/lib/exportar-xml-dominio'
@@ -48,8 +49,8 @@ export async function enviarEmailTeste(destinatario: string) {
   if (!smtpPronto(contador)) throw new Error('Cadastre o servidor de e-mail em Dados do contador.')
   await postar({
     destinatarios: [destinatario],
-    assunto: 'Teste de envio do AgroNota',
-    texto: 'Este é um teste do AgroNota. Quando uma nota for enviada, o XML e o PDF seguem neste e-mail.',
+    assunto: 'Teste de envio do Farm Pro +',
+    texto: 'Este é um teste do Farm Pro +. Quando uma nota for enviada, o XML e o PDF seguem neste e-mail.',
     anexos: [],
     smtp: {
       host: contador.host.trim(),
@@ -161,7 +162,11 @@ async function postar(corpo: unknown) {
     body: JSON.stringify(corpo),
   })
   const dado = (await resposta.json().catch(() => null)) as { ok?: boolean; erro?: string } | null
-  if (!resposta.ok || !dado?.ok) throw new Error(dado?.erro || 'O e-mail não foi enviado.')
+  if (!resposta.ok || !dado?.ok) {
+    const msg =
+      mensagemDePayload(dado) || (await mensagemErroResposta(resposta, 'O e-mail não foi enviado.'))
+    throw new Error(msg)
+  }
 }
 
 async function arquivoBase64(arquivo: File): Promise<string> {

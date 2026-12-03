@@ -24,7 +24,12 @@
     icmsSubstituto?: number
     ibsCbs?: string
     icmsDesonerado?: boolean
+    /** Quando true, grava nº de série / descrição extra em infAdProd na NF-e. */
     incluirDescricao?: boolean
+    /** Número de série do bem (máquina, implemento, etc.). */
+    numeroSerie?: string
+    /** Texto livre adicional do item (além do nº de série). */
+    descricaoAdicional?: string
   }
   
   export type StatusNota = 'AUTORIZADA' | 'PROCESSANDO' | 'CANCELADA' | 'RASCUNHO' | 'REJEITADA'
@@ -111,6 +116,9 @@
       seguradora: string
       apolice: string
       notaIds: string[]
+      /** IDs/chaves de CT-e importados vinculados ao MDF-e. */
+      cteIds?: string[]
+      chavesCte?: string[]
     }
   }
   

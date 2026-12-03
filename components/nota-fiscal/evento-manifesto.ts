@@ -1,3 +1,4 @@
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDe, nomeAmbiente, type Ambiente } from '@/lib/ambiente'
 import { gravarManifestoContra } from '@/lib/notas-contra'
 import type { RetornoSefaz } from '@/lib/nfe/tipos'
@@ -93,13 +94,37 @@ export async function transmitirEventoManifesto(
         ambiente: ambienteDe(manifesto.ambiente || nota.ambiente),
       }),
     })
-    const retorno = (await resposta.json()) as RetornoSefaz
+    let retorno: RetornoSefaz
+    try {
+      retorno = (await resposta.json()) as RetornoSefaz
+    } catch {
+      return {
+        autorizado: false,
+        cStat: '',
+        xMotivo: await mensagemErroResposta(resposta, 'O evento do manifesto não devolveu uma resposta da SEFAZ.'),
+      }
+    }
+    if (!resposta.ok) {
+      const motivo =
+        mensagemDePayload(retorno) ||
+        (await mensagemErroResposta(resposta, 'Não foi possível registrar o evento do manifesto.'))
+      return { autorizado: false, cStat: String(retorno?.cStat || ''), xMotivo: motivo }
+    }
     if (!retorno || typeof retorno.xMotivo !== 'string') {
-      return { autorizado: false, cStat: '', xMotivo: 'O evento do manifesto não devolveu uma resposta da SEFAZ.' }
+      const motivo = mensagemDePayload(retorno)
+      return {
+        autorizado: false,
+        cStat: String((retorno as RetornoSefaz | undefined)?.cStat || ''),
+        xMotivo: motivo || 'O evento do manifesto não devolveu uma resposta da SEFAZ.',
+      }
     }
     return retorno
-  } catch {
-    return { autorizado: false, cStat: '', xMotivo: 'Não foi possível falar com o serviço do manifesto.' }
+  } catch (erro) {
+    return {
+      autorizado: false,
+      cStat: '',
+      xMotivo: mensagemErroCatch(erro, 'Não foi possível falar com o serviço do manifesto.'),
+    }
   }
 }
 

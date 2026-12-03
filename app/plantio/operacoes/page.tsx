@@ -21,6 +21,7 @@ import {
   Toast,
 } from '@/components/cadastro-ui'
 
+import { InputDataBR } from '@/components/padrao'
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
 import {
   TIPOS_OPERACAO,
@@ -36,6 +37,7 @@ import {
   type SafraDto,
   type TalhaoDto,
 } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 type LinhaInsumo = {
   key: string
@@ -90,7 +92,9 @@ export default function PlantioOperacoesPage() {
         fetch('/api/plantio/talhoes', { cache: 'no-store' }),
         fetch('/api/estoque', { cache: 'no-store' }),
       ])
-      if (!resSafras.ok || !resTalhoes.ok || !resEstoque.ok) throw new Error('Não foi possível carregar listas.')
+      if (!resSafras.ok) throw new Error(await mensagemErroResposta(resSafras, 'Não foi possível carregar listas.'))
+      if (!resTalhoes.ok) throw new Error(await mensagemErroResposta(resTalhoes, 'Não foi possível carregar listas.'))
+      if (!resEstoque.ok) throw new Error(await mensagemErroResposta(resEstoque, 'Não foi possível carregar listas.'))
       const dadoSafras = (await resSafras.json()) as { safras: SafraDto[] }
       const dadoTalhoes = (await resTalhoes.json()) as { talhoes: TalhaoDto[] }
       const dadoEstoque = (await resEstoque.json()) as { itens: ItemEstoqueDto[] }
@@ -112,7 +116,7 @@ export default function PlantioOperacoesPage() {
       if (filtroTalhao) params.set('talhaoId', filtroTalhao)
       const qs = params.toString()
       const res = await fetch(`/api/plantio/operacoes${qs ? `?${qs}` : ''}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('Não foi possível carregar operações.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível carregar operações.'))
       const dado = (await res.json()) as { operacoes: OperacaoDto[] }
       setOperacoes((dado.operacoes || []).filter((o) => o.tipoOperacao !== 'COLHEITA'))
     } catch (error) {
@@ -180,7 +184,11 @@ export default function PlantioOperacoesPage() {
     try {
       const res = await fetch(`/api/plantio/operacoes?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')),
+        )
+      }
       avisar('Operação excluída · estoque estornado.')
       await Promise.all([carregarOperacoes(), carregarListas()])
     } catch (error) {
@@ -239,7 +247,7 @@ export default function PlantioOperacoesPage() {
       }
       if (res.status === 409 && dado.exigeConfirmacao && !permitirSaldoNegativo) {
         const ok = window.confirm(
-          `${dado.erro || 'Saldo insuficiente.'}\n\nConfirmar mesmo assim (saldo negativo)?`,
+          `${mensagemDePayload(dado) || 'Saldo insuficiente.'}\n\nConfirmar mesmo assim (saldo negativo)?`,
         )
         if (ok) {
           await salvar(true)
@@ -247,7 +255,12 @@ export default function PlantioOperacoesPage() {
         }
         return
       }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível registrar a operação.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) ||
+            (await mensagemErroResposta(res, 'Não foi possível registrar a operação.')),
+        )
+      }
       setAberto(false)
       const partes = [editando ? 'Operação atualizada' : 'Operação registrada', 'estoque sincronizado']
       if (dado.custoOperacao != null) partes.push(`custo ${formatBRL(dado.custoOperacao)}`)
@@ -668,15 +681,13 @@ export default function PlantioOperacoesPage() {
                 <span className="text-sm font-semibold">
                   Data da operação <span className="text-destructive">*</span>
                 </span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.dataOperacao}
-                  onChange={(event) =>
-                    setForm((atual) => ({ ...atual, dataOperacao: event.target.value }))
+                  onChange={(dataOperacao) =>
+                    setForm((atual) => ({ ...atual, dataOperacao }))
                   }
-                  className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm ${
-                    erros && !form.dataOperacao ? 'border-destructive' : 'border-input'
-                  }`}
+                  className="mt-1.5"
+                  error={erros && !form.dataOperacao}
                 />
               </label>
 

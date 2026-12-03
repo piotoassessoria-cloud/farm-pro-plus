@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { totalItemFiscal, valoresComerciais } from '@/lib/nfe/valores-comerciais'
 import { formatCurrency, parseDecimal, type Produto } from './types'
 
 type ProductsTableProps = {
@@ -14,13 +15,19 @@ type ProductsTableProps = {
 
 function formatarQuantidade(value: number) {
   if (!(value > 0)) return ''
-  return value.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
+  // SEFAZ qCom: até 4 casas
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 4 })
 }
 
 function formatarValorUnitario(value: number) {
   if (!(value > 0)) return ''
-  // Grãos costumam usar até 4 casas (ex.: 1,0667)
+  // SEFAZ vUnCom: até 4 casas (ex.: 1,0667)
   return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+}
+
+function normalizarComercial(quantidade: number, valorUnitario: number) {
+  const c = valoresComerciais(quantidade, valorUnitario)
+  return { quantidade: c.quantidade, valorUnitario: c.valorUnitario }
 }
 
 function soNumeroDecimal(raw: string) {
@@ -51,7 +58,14 @@ export function ProductsTable({ produtos, onAdd, onEdit, onDelete, onChange }: P
                     {index + 1}
                   </span>
                 </td>
-                <td className="px-2 py-3 font-medium">{produto.descricao}</td>
+                <td className="px-2 py-3 font-medium">
+                  <span className="block">{produto.descricao}</span>
+                  {produto.incluirDescricao && produto.numeroSerie ? (
+                    <span className="mt-0.5 block text-xs font-normal text-[#5b625f]">
+                      Nº série {produto.numeroSerie}
+                    </span>
+                  ) : null}
+                </td>
                 <td className="px-2 py-3">
                   <div className="flex items-center gap-2">
                     <QuantidadeInput produto={produto} onChange={onChange} />
@@ -62,7 +76,7 @@ export function ProductsTable({ produtos, onAdd, onEdit, onDelete, onChange }: P
                   <ValorUnitarioInput produto={produto} onChange={onChange} className="h-10 w-40" />
                 </td>
                 <td className="px-2 py-3 font-medium tabular-nums">
-                  {formatCurrency(produto.quantidade * produto.valorUnitario)}
+                  {formatCurrency(totalItemFiscal(produto.quantidade, produto.valorUnitario))}
                 </td>
                 <td className="px-2 py-3">
                   <AcoesProduto produto={produto} onEdit={onEdit} onDelete={onDelete} />
@@ -88,6 +102,11 @@ export function ProductsTable({ produtos, onAdd, onEdit, onDelete, onChange }: P
                   </span>
                   <h3 className="min-w-0 text-sm font-bold leading-snug text-foreground">
                     {produto.descricao}
+                    {produto.incluirDescricao && produto.numeroSerie ? (
+                      <span className="mt-0.5 block text-xs font-normal text-[#5b625f]">
+                        Nº série {produto.numeroSerie}
+                      </span>
+                    ) : null}
                   </h3>
                 </div>
               </div>
@@ -114,7 +133,7 @@ export function ProductsTable({ produtos, onAdd, onEdit, onDelete, onChange }: P
               <div className="col-span-2 rounded-lg border border-[#e4e6e4] bg-white px-3 py-3">
                 <p className="text-xs font-bold text-[#5b625f]">Valor total</p>
                 <p className="mt-1 text-lg font-bold tabular-nums text-foreground">
-                  {formatCurrency(produto.quantidade * produto.valorUnitario)}
+                  {formatCurrency(totalItemFiscal(produto.quantidade, produto.valorUnitario))}
                 </p>
               </div>
             </div>
@@ -171,8 +190,9 @@ function QuantidadeInput({
       onBlur={() => {
         setEditando(false)
         const n = parseDecimal(texto)
-        onChange(produto.id, { quantidade: n })
-        setTexto(formatarQuantidade(n))
+        const norm = normalizarComercial(n, produto.valorUnitario)
+        onChange(produto.id, norm)
+        setTexto(formatarQuantidade(norm.quantidade))
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
@@ -220,8 +240,9 @@ function ValorUnitarioInput({
         onBlur={() => {
           setEditando(false)
           const n = parseDecimal(texto)
-          onChange(produto.id, { valorUnitario: n })
-          setTexto(formatarValorUnitario(n))
+          const norm = normalizarComercial(produto.quantidade, n)
+          onChange(produto.id, norm)
+          setTexto(formatarValorUnitario(norm.valorUnitario))
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur()

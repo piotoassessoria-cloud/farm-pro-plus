@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { autenticar, definirCookieSessao } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
   try {
@@ -15,15 +16,12 @@ export async function POST(request: Request) {
 
     const vazio = (await prisma.usuario.count()) === 0
     if (vazio && !nome.trim()) {
-      return NextResponse.json(
-        { ok: false, erro: 'Informe o nome para criar o administrador inicial.', bootstrap: true },
-        { status: 400 },
-      )
+      return jsonErro(400, 'Informe o nome para criar o administrador inicial.', { bootstrap: true })
     }
 
     const resultado = await autenticar(email, senha, nome || undefined)
     if (!resultado.ok) {
-      return NextResponse.json({ ok: false, erro: resultado.erro }, { status: 401 })
+      return jsonErro(401, resultado.erro || 'Falha ao autenticar.')
     }
 
     await definirCookieSessao(resultado.usuario, request)
@@ -34,7 +32,7 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     console.error('[auth/login]', error)
-    return NextResponse.json({ ok: false, erro: 'Falha ao autenticar.' }, { status: 500 })
+    return jsonErro(500, 'Falha ao autenticar.')
   }
 }
 

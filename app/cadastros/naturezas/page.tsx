@@ -20,6 +20,7 @@ import {
 } from '@/components/cadastro-ui'
 
 import { carregarNaturezasApi } from '@/lib/naturezas'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 import type { NaturezaCadastro } from '@/components/nota-fiscal/types'
 
 const ufs = [
@@ -120,7 +121,9 @@ export default function NaturezasPage() {
         }),
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string; natureza?: NaturezaCadastro }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao salvar.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao salvar.')))
+      }
       await carregar()
       setPasso(null)
       setToast({
@@ -144,7 +147,9 @@ export default function NaturezasPage() {
         method: 'DELETE',
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !json.ok) throw new Error(json.erro || 'Falha ao excluir.')
+      if (!res.ok || json.ok === false) {
+        throw new Error(mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao excluir.')))
+      }
       await carregar()
       setToast({ text: 'Natureza excluída.', tick: Date.now() })
     } catch (error) {

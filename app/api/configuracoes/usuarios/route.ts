@@ -3,6 +3,7 @@ import { criarUsuarioNaConta, exigirAdmin, normalizarEmail } from '@/lib/auth'
 import { ehFuncaoValida } from '@/lib/auth-client'
 import { prisma } from '@/lib/db'
 import { listarUsuariosParaAdmin } from '@/lib/migrar-conta'
+import { jsonErro } from '@/lib/api-resposta'
 
 function paraDto(u: {
   id: string
@@ -65,21 +66,21 @@ export async function POST(request: Request) {
       corpo.ambienteIsolado === true || (corpo.ambienteIsolado !== false && funcao === 'PRODUTOR')
 
     if (nome.length < 2) {
-      return NextResponse.json({ ok: false, erro: 'Informe o nome completo.' }, { status: 400 })
+      return jsonErro(400, 'Informe o nome completo.')
     }
     if (!email.includes('@') || !email.includes('.')) {
-      return NextResponse.json({ ok: false, erro: 'Informe um e-mail válido.' }, { status: 400 })
+      return jsonErro(400, 'Informe um e-mail válido.')
     }
     if (senha.length < 6) {
-      return NextResponse.json({ ok: false, erro: 'A senha precisa ter ao menos 6 caracteres.' }, { status: 400 })
+      return jsonErro(400, 'A senha precisa ter ao menos 6 caracteres.')
     }
     if (!ehFuncaoValida(funcao)) {
-      return NextResponse.json({ ok: false, erro: 'Função inválida.' }, { status: 400 })
+      return jsonErro(400, 'Função inválida.')
     }
 
     const existente = await prisma.usuario.findUnique({ where: { email } })
     if (existente) {
-      return NextResponse.json({ ok: false, erro: 'Já existe um usuário com este e-mail.' }, { status: 409 })
+      return jsonErro(409, 'Já existe um usuário com este e-mail.')
     }
 
     const criado = await criarUsuarioNaConta({
@@ -103,6 +104,6 @@ export async function POST(request: Request) {
     })
   } catch (error) {
     console.error('[usuarios POST]', error)
-    return NextResponse.json({ ok: false, erro: 'Falha ao cadastrar usuário.' }, { status: 500 })
+    return jsonErro(500, 'Falha ao cadastrar usuário.')
   }
 }

@@ -8,6 +8,7 @@ import {
   type ItemFazendaInput,
   type ItemFrotaInput,
 } from '@/lib/compras-nfe-recebida'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -15,9 +16,9 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id') || searchParams.get('chave')
-  if (!id) return Response.json({ ok: false, erro: 'Informe id ou chave.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe id ou chave.')
   const resultado = await obterNotaRecebida(id, gate.contaId)
-  if (!resultado) return Response.json({ ok: false, erro: 'Nota não encontrada.' }, { status: 404 })
+  if (!resultado) return jsonErro(404, 'Nota não encontrada.')
   return Response.json({
     ok: true,
     nota: resultado.nota,
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   const acao = String(corpo.acao || 'processar')
@@ -44,10 +45,7 @@ export async function POST(request: Request) {
       const xml = String(corpo.xml || '')
       const produtorId = String(corpo.produtorId || '')
       if (!chave || !xml) {
-        return Response.json(
-          { ok: false, erro: 'Informe a chave e o XML da NF-e.' },
-          { status: 400 },
-        )
+        return jsonErro(400, 'Informe a chave e o XML da NF-e.')
       }
       const { nota, dados } = await garantirNotaRecebida({
         contaId: gate.contaId,
@@ -65,7 +63,7 @@ export async function POST(request: Request) {
     const destino = String(corpo.destino || '').toUpperCase()
     const notaFiscalId = String(corpo.notaFiscalId || '')
     if (!notaFiscalId) {
-      return Response.json({ ok: false, erro: 'Informe notaFiscalId.' }, { status: 400 })
+      return jsonErro(400, 'Informe notaFiscalId.')
     }
 
     if (destino === 'FAZENDA') {
@@ -108,15 +106,9 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, ...resultado })
     }
 
-    return Response.json(
-      {
-        ok: false,
-        erro: 'Destino inválido. Use FAZENDA, TRANSPORTE ou PESSOAL (ou acao=registrar).',
-      },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Destino inválido. Use FAZENDA, TRANSPORTE ou PESSOAL (ou acao=registrar).')
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao processar NF-e.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

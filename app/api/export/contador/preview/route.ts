@@ -5,6 +5,7 @@ import {
   resolverContasExport,
   type PastasExportContador,
 } from '@/lib/export-contador'
+import { jsonErro, type StatusErroHttp } from '@/lib/api-resposta'
 
 function lerPastas(url: URL): Partial<PastasExportContador> {
   const pastas: Partial<PastasExportContador> = {}
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
   const mes = Number(url.searchParams.get('mes') || 0)
   const ano = Number(url.searchParams.get('ano') || 0)
   if (!mes || mes < 1 || mes > 12 || !ano || ano < 2000) {
-    return Response.json({ ok: false, erro: 'Informe mês e ano válidos.' }, { status: 400 })
+    return jsonErro(400, 'Informe mês e ano válidos.')
   }
 
   const contaIdsParam = url.searchParams.get('contaIds')
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
     contaIds: contaIdsParam ? contaIdsParam.split(',').map((s) => s.trim()) : undefined,
   })
   if (!resolvido.ok) {
-    return Response.json({ ok: false, erro: resolvido.erro }, { status: resolvido.status })
+    return jsonErro(resolvido.status as StatusErroHttp, resolvido.erro)
   }
 
   try {
@@ -47,6 +48,6 @@ export async function GET(request: Request) {
     return Response.json(preview)
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : 'Falha na prévia do pacote.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

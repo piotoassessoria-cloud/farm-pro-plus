@@ -72,7 +72,7 @@ export function ModalContainer({
 
         {footer ? (
           <div
-            className="flex shrink-0 flex-col-reverse gap-2 border-t border-[#e3e6e4] bg-white px-4 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] sm:flex-row sm:flex-wrap sm:justify-end sm:gap-3 sm:border-slate-200 sm:px-6 sm:py-4 sm:shadow-none"
+            className="flex shrink-0 flex-col-reverse flex-wrap gap-2 border-t border-[#e3e6e4] bg-white px-4 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] [&>*]:w-full sm:flex-row sm:justify-end sm:gap-3 sm:border-slate-200 sm:px-6 sm:py-4 sm:shadow-none sm:[&>*]:w-auto"
             style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
           >
             {footer}

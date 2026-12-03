@@ -1,4 +1,5 @@
-const DB_NOME = 'agronota-dados'
+const DB_NOME = 'farmpro-dados'
+const DB_NOME_LEGADO = 'agronota-dados'
 const STORE = 'itens'
 const VERSAO = 1
 
@@ -10,48 +11,80 @@ export const CHAVES_PESADAS = new Set([
 ])
 
 let dbPromise: Promise<IDBDatabase> | null = null
+let dbLegadoPromise: Promise<IDBDatabase | null> | null = null
+
+function abrirDbNome(nome: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const pedido = indexedDB.open(nome, VERSAO)
+    pedido.onupgradeneeded = () => {
+      const db = pedido.result
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
+    }
+    pedido.onsuccess = () => resolve(pedido.result)
+    pedido.onerror = () => reject(pedido.error || new Error('Falha ao abrir IndexedDB.'))
+  })
+}
 
 function abrirDb(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
     return Promise.reject(new Error('IndexedDB indisponível.'))
   }
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      const pedido = indexedDB.open(DB_NOME, VERSAO)
-      pedido.onupgradeneeded = () => {
-        const db = pedido.result
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
-      }
-      pedido.onsuccess = () => resolve(pedido.result)
-      pedido.onerror = () => reject(pedido.error || new Error('Falha ao abrir IndexedDB.'))
-    })
+    dbPromise = abrirDbNome(DB_NOME)
   }
   return dbPromise
+}
+
+function abrirDbLegado(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null)
+  if (!dbLegadoPromise) {
+    dbLegadoPromise = abrirDbNome(DB_NOME_LEGADO).catch(() => null)
+  }
+  return dbLegadoPromise
+}
+
+async function lerDeDb(db: IDBDatabase, chaveCompleta: string): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readonly')
+    const req = tx.objectStore(STORE).get(chaveCompleta)
+    req.onsuccess = () => {
+      const valor = req.result
+      resolve(typeof valor === 'string' ? valor : null)
+    }
+    req.onerror = () => reject(req.error)
+  })
 }
 
 export async function idbLer(chaveCompleta: string): Promise<string | null> {
   try {
     const db = await abrirDb()
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readonly')
-      const req = tx.objectStore(STORE).get(chaveCompleta)
-      req.onsuccess = () => {
-        const valor = req.result
-        resolve(typeof valor === 'string' ? valor : null)
-      }
-      req.onerror = () => reject(req.error)
-    })
+    const atual = await lerDeDb(db, chaveCompleta)
+    if (atual != null) return atual
+
+    // Migração: tenta chave farmpro e, se ausente, chave legada equivalente
+    const legadoDb = await abrirDbLegado()
+    if (!legadoDb) return null
+    const chaveLegada = chaveCompleta.startsWith('farmpro:')
+      ? `agronota:${chaveCompleta.slice('farmpro:'.length)}`
+      : chaveCompleta
+    const antigo = await lerDeDb(legadoDb, chaveLegada)
+    if (antigo != null) {
+      await idbGravar(chaveCompleta, antigo)
+      return antigo
+    }
+    return null
   } catch {
     return null
   }
 }
 
-export async function idbGravar(chaveCompleta: string, valor: string): Promise<void> {
+export async function idbGravar(chaveCompleta: string, valor: string | null): Promise<void> {
   try {
     const db = await abrirDb()
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).put(valor, chaveCompleta)
+      if (valor == null) tx.objectStore(STORE).delete(chaveCompleta)
+      else tx.objectStore(STORE).put(valor, chaveCompleta)
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })
@@ -61,17 +94,7 @@ export async function idbGravar(chaveCompleta: string, valor: string): Promise<v
 }
 
 export async function idbRemover(chaveCompleta: string): Promise<void> {
-  try {
-    const db = await abrirDb()
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).delete(chaveCompleta)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-    })
-  } catch {
-    // ignore
-  }
+  return idbGravar(chaveCompleta, null)
 }
 
 export function chaveLogicaDe(chaveCompleta: string): string {

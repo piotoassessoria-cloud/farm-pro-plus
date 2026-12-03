@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, ChevronDown } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { InputDataBR } from '@/components/padrao'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 
 const PRESETS = [
@@ -112,8 +113,8 @@ export function FiltrarPeriodoDialog({
       return
     }
     setAba('personalizado')
-    setDe(isoParaBr(periodo.de))
-    setAte(isoParaBr(periodo.ate))
+    setDe(periodo.de)
+    setAte(periodo.ate)
     setMeses([])
     setAno(anoAtual)
     setPreset('12m')
@@ -134,18 +135,16 @@ export function FiltrarPeriodoDialog({
 
   function aplicar() {
     if (aba === 'personalizado') {
-      const inicio = brParaIso(de)
-      const fim = brParaIso(ate)
-      if (!inicio || !fim) {
+      if (!de || !ate) {
         setErroPersonalizado('Informe a data inicial e a data final.')
         return
       }
-      if (inicio > fim) {
+      if (de > ate) {
         setErroPersonalizado('A data inicial precisa ser anterior à data final.')
         return
       }
       setErroPersonalizado('')
-      onAplicar({ tipo: 'personalizado', de: inicio, ate: fim })
+      onAplicar({ tipo: 'personalizado', de, ate })
       return
     }
     setErroPersonalizado('')
@@ -262,70 +261,15 @@ export function FiltrarPeriodoDialog({
   )
 }
 
-const campoClasse = 'h-11 w-full rounded-lg border border-[#d7dbd8] bg-white px-3 pr-10 text-sm outline-none focus:border-primary'
-
 function CampoData({ label, valor, onChange }: { label: string; valor: string; onChange: (valor: string) => void }) {
-  const nativo = useRef<HTMLInputElement>(null)
-  const iso = brParaIso(valor)
-
   return (
     <label className="block">
       <span className="mb-1.5 block text-sm font-semibold text-[#1d201f]">
         {label} <span className="text-[#e53935]">*</span>
       </span>
-      <span className="relative block">
-        <input
-          type="text"
-          inputMode="numeric"
-          value={valor}
-          onChange={(event) => onChange(mascaraData(event.target.value))}
-          placeholder="DD/MM/AAAA"
-          className={campoClasse}
-        />
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={`Abrir calendário de ${label.toLowerCase()}`}
-          onClick={() => {
-            const campo = nativo.current
-            if (!campo) return
-            if (typeof campo.showPicker === 'function') campo.showPicker()
-            else campo.click()
-          }}
-          className="absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground"
-        >
-          <CalendarDays className="size-4" />
-        </button>
-        <input
-          ref={nativo}
-          type="date"
-          value={iso || ''}
-          onChange={(event) => onChange(isoParaBr(event.target.value))}
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
-        />
-      </span>
+      <InputDataBR value={valor} onChange={onChange} />
     </label>
   )
-}
-
-function mascaraData(valor: string): string {
-  const digitos = valor.replace(/\D/g, '').slice(0, 8)
-  if (digitos.length <= 2) return digitos
-  if (digitos.length <= 4) return `${digitos.slice(0, 2)}/${digitos.slice(2)}`
-  return `${digitos.slice(0, 2)}/${digitos.slice(2, 4)}/${digitos.slice(4)}`
-}
-
-function brParaIso(valor: string): string {
-  const partes = valor.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
-  if (!partes) return ''
-  const dia = Number(partes[1])
-  const mes = Number(partes[2])
-  const ano = Number(partes[3])
-  const data = new Date(ano, mes - 1, dia)
-  if (data.getFullYear() !== ano || data.getMonth() !== mes - 1 || data.getDate() !== dia) return ''
-  return `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
 }
 
 function isoParaBr(iso: string): string {

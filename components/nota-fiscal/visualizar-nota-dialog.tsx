@@ -1,7 +1,8 @@
 'use client'
 
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import { baixarOuCompartilharUrl, imprimirPdf } from '@/lib/arquivo-cliente'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 
@@ -30,22 +31,41 @@ export function VisualizarNotaDialog({
   onOpenChange: (open: boolean) => void
   onEmitir: () => void
   onEnviarEmail?: () => void
-  onBaixarPacote?: () => void
+  onBaixarPacote?: () => void | Promise<void>
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
-  const pronto = Boolean(pdfUrl)
+  const [ocupado, setOcupado] = useState(false)
+  const pronto = Boolean(pdfUrl) && !ocupado
+  const nomePdf = nomeArquivo.toLowerCase().endsWith('.pdf') ? nomeArquivo : `DANFE-${nomeArquivo}.pdf`
 
-  function imprimir() {
-    const janela = frameRef.current?.contentWindow
-    if (!janela) return
-    janela.focus()
-    janela.print()
+  async function imprimir() {
+    if (!pdfUrl || ocupado) return
+    setOcupado(true)
+    try {
+      await imprimirPdf({ url: pdfUrl, nomeArquivo: nomePdf, frame: frameRef.current })
+    } finally {
+      setOcupado(false)
+    }
+  }
+
+  async function baixar() {
+    if (!pdfUrl || ocupado) return
+    setOcupado(true)
+    try {
+      if (onBaixarPacote) {
+        await onBaixarPacote()
+        return
+      }
+      await baixarOuCompartilharUrl(pdfUrl, nomePdf, nomePdf)
+    } finally {
+      setOcupado(false)
+    }
   }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[94vh] w-full flex-col gap-3 p-5 sm:max-w-6xl">
-        <div className="flex items-center gap-3 pr-8">
+      <DialogContent className="flex max-h-[96dvh] w-full flex-col gap-3 overflow-hidden p-4 sm:max-w-6xl sm:p-5">
+        <div className="flex shrink-0 items-center gap-3 pr-8">
           <DialogTitle>{titulo}</DialogTitle>
           {selo ? (
             <span className="rounded-full bg-[#e5f6ea] px-2.5 py-0.5 text-xs font-semibold text-[#1c8c45]">{selo}</span>
@@ -56,18 +76,18 @@ export function VisualizarNotaDialog({
             ref={frameRef}
             title={`DANFE ${nomeArquivo}`}
             src={pdfUrl}
-            className="h-[min(72vh,740px)] w-full rounded-md border border-[#d5d8d6] bg-[#525659]"
+            className="min-h-0 w-full flex-1 rounded-md border border-[#d5d8d6] bg-[#525659] h-[min(52dvh,740px)] sm:h-[min(72vh,740px)]"
           />
         ) : (
-          <div className="flex h-[min(72vh,740px)] flex-col items-center justify-center gap-2 rounded-md bg-[#e8eae9] text-sm text-[#5b625f]">
+          <div className="flex h-[min(52dvh,740px)] flex-1 flex-col items-center justify-center gap-2 rounded-md bg-[#e8eae9] text-sm text-[#5b625f] sm:h-[min(72vh,740px)]">
             <Loader2 className="size-5 animate-spin text-[#1fa34a]" aria-hidden="true" />
             Gerando o DANFE…
           </div>
         )}
-        {aviso && <p className="w-full rounded-lg bg-[#fdeceb] px-3 py-2 text-sm font-medium text-[#8a1f15]">{aviso}</p>}
+        {aviso && <p className="w-full shrink-0 rounded-lg bg-[#fdeceb] px-3 py-2 text-sm font-medium text-[#8a1f15]">{aviso}</p>}
         {permitirEmissao ? (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button type="button" variant="secondary" disabled={!pronto} onClick={imprimir}>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <Button type="button" variant="secondary" disabled={!pronto} onClick={() => void imprimir()}>
               Imprimir nota
             </Button>
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
@@ -78,19 +98,28 @@ export function VisualizarNotaDialog({
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:gap-3">
             {onEnviarEmail ? (
-              <button type="button" className="px-2 text-sm font-semibold text-[#1d201f] disabled:opacity-40" disabled={!pronto} onClick={onEnviarEmail}>
+              <button
+                type="button"
+                className="px-2 text-sm font-semibold text-[#1d201f] disabled:opacity-40"
+                disabled={!pronto}
+                onClick={onEnviarEmail}
+              >
                 Enviar por e-mail
               </button>
             ) : null}
             {onBaixarPacote ? (
-              <Button type="button" variant="secondary" disabled={!pronto} onClick={onBaixarPacote}>
-                Baixar XML - PDF
+              <Button type="button" variant="secondary" disabled={!pronto} onClick={() => void baixar()}>
+                {ocupado ? <Loader2 className="size-4 animate-spin" /> : 'Baixar XML - PDF'}
               </Button>
-            ) : null}
-            <Button type="button" disabled={!pronto} onClick={imprimir}>
-              Imprimir nota
+            ) : (
+              <Button type="button" variant="secondary" disabled={!pronto} onClick={() => void baixar()}>
+                {ocupado ? <Loader2 className="size-4 animate-spin" /> : 'Baixar PDF'}
+              </Button>
+            )}
+            <Button type="button" disabled={!pronto} onClick={() => void imprimir()}>
+              {ocupado ? <Loader2 className="size-4 animate-spin" /> : 'Imprimir nota'}
             </Button>
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               Fechar

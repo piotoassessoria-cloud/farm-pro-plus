@@ -15,6 +15,7 @@ import {
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
 import { TIPOS_MAQUINA_AGRICOLA, rotuloTipoMaquina, type MaquinaAgricolaDto } from '@/lib/maquinario'
 import { formatNumeroBr } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 const vazio = {
   nome: '',
@@ -39,8 +40,10 @@ export default function MaquinarioAgricolaPage() {
   const carregar = useCallback(async () => {
     const res = await fetch('/api/maquinario', { cache: 'no-store' })
     const dado = (await res.json()) as { ok?: boolean; itens?: MaquinaAgricolaDto[]; erro?: string }
-    if (!res.ok || !dado.ok) {
-      avisar(dado.erro || 'Falha ao listar máquinas.')
+    if (!res.ok || dado.ok === false) {
+      avisar(
+        mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao listar máquinas.')),
+      )
       return
     }
     setItens(dado.itens || [])
@@ -92,12 +95,14 @@ export default function MaquinarioAgricolaPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao salvar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao salvar.')))
+      }
       setAberto(false)
       avisar(editando ? 'Máquina atualizada.' : 'Máquina cadastrada.')
       await carregar()
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao salvar.')
+      avisar(mensagemErroCatch(error, 'Falha ao salvar.'))
     } finally {
       setSalvando(false)
     }
@@ -107,8 +112,10 @@ export default function MaquinarioAgricolaPage() {
     if (!confirm('Excluir esta máquina?')) return
     const res = await fetch(`/api/maquinario?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
     const dado = (await res.json()) as { ok?: boolean; itens?: MaquinaAgricolaDto[]; erro?: string }
-    if (!res.ok || !dado.ok) {
-      avisar(dado.erro || 'Falha ao excluir.')
+    if (!res.ok || dado.ok === false) {
+      avisar(
+        mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao excluir.')),
+      )
       return
     }
     setItens(dado.itens || [])

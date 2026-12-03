@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Loader2 } from 'lucide-react'
-import { PageShell, PageTitle, Panel, Toast } from '@/components/cadastro-ui'
+import { PageShell, Panel, Toast } from '@/components/cadastro-ui'
+import { InputDataBR, KpiCard, KpiGrid, PageHeader } from '@/components/padrao'
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
 import { formatBRL, formatNumeroBr } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type Opt = { id: string; nome: string }
 type CentroOpt = { id: string; nome: string; codigo: string; tipo: string; ativo: boolean }
@@ -124,12 +126,15 @@ export default function CustosResultadoFazendaPage() {
         cache: 'no-store',
       })
       const dado = (await res.json()) as { ok?: boolean; dashboard?: Dashboard; erro?: string }
-      if (!res.ok || !dado.ok || !dado.dashboard) {
-        throw new Error(dado.erro || 'Não foi possível carregar o painel.')
+      if (!res.ok || dado.ok === false || !dado.dashboard) {
+        throw new Error(
+          mensagemDePayload(dado) ||
+            (await mensagemErroResposta(res, 'Não foi possível carregar o painel.')),
+        )
       }
       setDashboard(dado.dashboard)
     } catch (error) {
-      avisar(error instanceof Error ? error.message : 'Falha ao carregar.')
+      avisar(mensagemErroCatch(error, 'Falha ao carregar.'))
     } finally {
       setCarregando(false)
     }
@@ -165,15 +170,18 @@ export default function CustosResultadoFazendaPage() {
 
   return (
     <PageShell>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <PageTitle>Custos e Resultado da Fazenda</PageTitle>
-        <Link
-          href="/cadastros/centros-custo"
-          className="text-sm font-semibold text-primary underline-offset-2 hover:underline"
-        >
-          Cadastrar centros
-        </Link>
-      </div>
+      <PageHeader
+        title="Custos e Resultado da Fazenda"
+        description="Consolida centros de custo, safra e extrato operacional da conta ativa."
+        actions={
+          <Link
+            href="/cadastros/centros-custo"
+            className="inline-flex h-10 items-center rounded-lg border border-emerald-600/30 bg-white px-4 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
+          >
+            Cadastrar centros
+          </Link>
+        }
+      />
       <PlantioSubnav />
 
       <Panel>
@@ -229,21 +237,15 @@ export default function CustosResultadoFazendaPage() {
           </label>
           <label className="block">
             <span className="text-sm font-semibold">De</span>
-            <input
-              type="date"
-              value={de}
-              onChange={(e) => setDe(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
-            />
+            <div className="mt-1.5">
+              <InputDataBR value={de} onChange={setDe} />
+            </div>
           </label>
           <label className="block">
             <span className="text-sm font-semibold">Até</span>
-            <input
-              type="date"
-              value={ate}
-              onChange={(e) => setAte(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm"
-            />
+            <div className="mt-1.5">
+              <InputDataBR value={ate} onChange={setAte} />
+            </div>
           </label>
         </div>
       </Panel>
@@ -254,16 +256,26 @@ export default function CustosResultadoFazendaPage() {
         </div>
       ) : (
         <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <KpiGrid className="mt-4 lg:grid-cols-5">
             {kpis.map((card) => (
-              <div key={card.label} className="rounded-xl border border-border bg-card p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {card.label}
-                </p>
-                <p className={`mt-2 text-xl font-bold sm:text-2xl ${card.tom}`}>{card.valor}</p>
-              </div>
+              <KpiCard
+                key={card.label}
+                label={card.label}
+                value={card.valor}
+                tone={
+                  card.tom.includes('emerald')
+                    ? 'emerald'
+                    : card.tom.includes('amber')
+                      ? 'amber'
+                      : card.tom.includes('red')
+                        ? 'rose'
+                        : card.tom.includes('violet')
+                          ? 'violet'
+                          : 'sky'
+                }
+              />
             ))}
-          </div>
+          </KpiGrid>
           <p className="mt-2 text-xs text-muted-foreground">
             Área {formatNumeroBr(dashboard.areaHa, 2)} ha
             {dashboard.volumeSacas > 0

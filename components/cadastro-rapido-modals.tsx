@@ -1,5 +1,7 @@
 'use client'
 
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
+
 import { useState } from 'react'
 import { Field, GhostButton, Modal, NextButton } from '@/components/cadastro-ui'
 import { CATEGORIAS_ESTOQUE, UNIDADES_ESTOQUE } from '@/lib/estoque'
@@ -44,7 +46,11 @@ export function VeiculoRapidoModal({
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; item?: VeiculoCriado; erro?: string }
-      if (!res.ok || !dado.ok || !dado.item) throw new Error(dado.erro || 'Falha ao cadastrar veículo.')
+      if (!res.ok || dado.ok === false || !dado.item) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao cadastrar veículo.')),
+        )
+      }
       onCriado(dado.item)
       setForm({ placa: '', modelo: '', marca: '', tipo: 'CAMINHAO' })
       onClose()
@@ -127,7 +133,11 @@ export function MotoristaRapidoModal({
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; item?: MotoristaCriado; erro?: string }
-      if (!res.ok || !dado.ok || !dado.item) throw new Error(dado.erro || 'Falha ao cadastrar motorista.')
+      if (!res.ok || dado.ok === false || !dado.item) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao cadastrar motorista.')),
+        )
+      }
       onCriado(dado.item)
       setForm({ nome: '', cpf: '', cnh: '', telefone: '' })
       onClose()
@@ -201,7 +211,11 @@ export function EstoqueRapidoModal({
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; item?: EstoqueCriado; erro?: string }
-      if (!res.ok || !dado.ok || !dado.item) throw new Error(dado.erro || 'Falha ao cadastrar item.')
+      if (!res.ok || dado.ok === false || !dado.item) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao cadastrar item.')),
+        )
+      }
       onCriado(dado.item)
       setForm({ nome: '', categoria: 'INSUMO', unidadeMedida: 'KG' })
       onClose()

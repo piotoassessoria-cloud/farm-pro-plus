@@ -22,6 +22,7 @@ import {
   type CertificadoStatus,
   type ProdutorCadastro,
 } from '@/components/nota-fiscal/types'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { buscarSessao } from '@/lib/auth-client'
 import { dadosLocaisProntos, lerProdutoresCache } from '@/lib/dados-locais'
 
@@ -202,7 +203,10 @@ export function CertificadosScreen() {
         info?: InfoValidacao
       }
       if (!res.ok || !json.info) {
-        setErro(json.erro || 'Não foi possível validar o certificado.')
+        setErro(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'Não foi possível validar o certificado.')),
+        )
         if (json.info) setInfo(json.info)
         if (json.avisoDocumento) setAvisoDocumento(json.avisoDocumento)
         return
@@ -214,8 +218,8 @@ export function CertificadosScreen() {
         if (json.info.documento) setDocNovo(json.info.documento)
         if (json.info.titular && !nomeNovo.trim()) setNomeNovo(json.info.titular)
       }
-    } catch {
-      setErro('Falha de rede ao validar o certificado.')
+    } catch (erro) {
+      setErro(mensagemErroCatch(erro, 'Não foi possível validar o certificado.'))
     } finally {
       setValidando(false)
     }
@@ -255,7 +259,10 @@ export function CertificadosScreen() {
           info?: InfoValidacao
         }
         if (!res.ok || !json.info) {
-          setErro(json.erro || 'Não foi possível validar o certificado.')
+          setErro(
+            mensagemDePayload(json) ||
+              (await mensagemErroResposta(res, 'Não foi possível validar o certificado.')),
+          )
           if (json.info) setInfo(json.info)
           if (json.avisoDocumento) setAvisoDocumento(json.avisoDocumento)
           return

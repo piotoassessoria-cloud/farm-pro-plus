@@ -42,9 +42,13 @@ async function resolverCaminhoPublico(origem: string) {
     }
   }
   if (src.startsWith('data/transportes/')) {
-    const absOrigem = path.resolve(process.cwd(), src)
-    const raiz = path.resolve(process.cwd(), 'data', 'transportes')
-    if (!absOrigem.startsWith(raiz)) return null
+    // Segmentos explícitos evitam file-tracing amplo do Turbopack (path.resolve(cwd, src dinâmico)).
+    const relativo = src.slice('data/transportes/'.length).replace(/^[/\\]+/, '')
+    const partes = relativo.split(/[/\\]+/).filter(Boolean)
+    if (!partes.length || partes.some((p) => p === '..')) return null
+    const absOrigem = path.join(process.cwd(), 'data', 'transportes', ...partes)
+    const raiz = path.join(process.cwd(), 'data', 'transportes')
+    if (!absOrigem.startsWith(raiz + path.sep) && absOrigem !== raiz) return null
     const buf = await readFile(absOrigem)
     await mkdir(PASTA_UPLOAD, { recursive: true })
     const nomeArquivo = path.basename(src)

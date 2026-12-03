@@ -28,6 +28,7 @@ import {
   type PropriedadeCadastro,
 } from '@/components/nota-fiscal/types'
 import { digitosIe, inscricoesDoProdutor } from '@/lib/ie-emitente'
+import { mensagemErroResposta } from '@/lib/api-cliente'
 
 const vazio = { nome: '', inscricaoEstadual: '', municipioUf: '', areaHa: '' }
 
@@ -69,6 +70,8 @@ export default function PropriedadesPage() {
           fetch('/api/cadastros/propriedades', { cache: 'no-store' }),
           fetch('/api/cadastros/produtores', { cache: 'no-store' }),
         ])
+        if (!propsRes.ok) throw new Error(await mensagemErroResposta(propsRes, 'Falha ao carregar propriedades.'))
+        if (!prodRes.ok) throw new Error(await mensagemErroResposta(prodRes, 'Falha ao carregar produtores.'))
         const propsJson = (await propsRes.json().catch(() => [])) as unknown
         const prodJson = (await prodRes.json().catch(() => [])) as unknown
         setItens(ordenarPorIe(listaApi<PropriedadeCadastro>(propsJson)))

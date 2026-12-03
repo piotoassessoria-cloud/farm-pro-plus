@@ -232,39 +232,99 @@ export async function importarNotaContraDeXml(xml: string): Promise<{
   }
 }
 
+export type BloqueioCteChave = {
+  chave: string
+  cStat: string
+  mensagem: string
+}
+
 export async function importarNotasPorChaves(
   chaves: string[],
-): Promise<{ mensagem: string; erro: boolean; importadas: number }> {
+): Promise<{
+  mensagem: string
+  erro: boolean
+  importadas: number
+  bloqueadasCte?: BloqueioCteChave[]
+  mensagemBloqueio?: string
+}> {
   const validas = [...new Set(chaves.map((c) => c.replace(/\D/g, '')).filter((c) => c.length === 44))]
   if (validas.length === 0) {
     return { mensagem: 'Informe chaves de acesso com 44 dígitos.', erro: true, importadas: 0 }
   }
 
-  try {
-    const res = await fetch('/api/sefaz/consultar-chave', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chaves: validas }),
-    })
-    const json = (await res.json().catch(() => null)) as {
-      ok?: boolean
-      erro?: boolean | string
-      mensagem?: string
-      importadas?: number
-    } | null
+  // dígitos 21–22 (1-based) = slice(20, 22): 57 = CT-e → /api/cte; demais → NF-e
+  const ctes = validas.filter((c) => c.slice(20, 22) === '57')
+  const nfes = validas.filter((c) => c.slice(20, 22) === '55')
+  const outras = validas.filter((c) => c.slice(20, 22) !== '57' && c.slice(20, 22) !== '55')
+  const partes: string[] = []
+  let importadas = 0
+  let houveErro = false
+  let bloqueadasCte: BloqueioCteChave[] = []
+  let mensagemBloqueio: string | undefined
 
-    if (!res.ok || !json) {
-      return {
-        mensagem: (typeof json?.erro === 'string' && json.erro) || 'Falha ao consultar a SEFAZ por chave.',
-        erro: true,
-        importadas: 0,
+  try {
+    if (outras.length > 0) {
+      partes.push(`${outras.length} chave(s) ignorada(s): modelo diferente de 55/57.`)
+    }
+
+    if (ctes.length > 0) {
+      const res = await fetch('/api/cte/consultar-chave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chaves: ctes }),
+      })
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        erro?: boolean | string
+        mensagem?: string
+        importadas?: number
+        bloqueadas?: BloqueioCteChave[]
+        mensagemBloqueio?: string
+      } | null
+      if (!res.ok || !json) {
+        houveErro = true
+        partes.push(
+          (typeof json?.erro === 'string' && json.erro) || 'Falha ao consultar CT-e na SEFAZ.',
+        )
+      } else {
+        importadas += Number(json.importadas) || 0
+        if (json.mensagem) partes.push(json.mensagem)
+        bloqueadasCte = json.bloqueadas || []
+        mensagemBloqueio = json.mensagemBloqueio
+        if (json.erro && !bloqueadasCte.length) houveErro = true
+      }
+    }
+
+    if (nfes.length > 0) {
+      const res = await fetch('/api/sefaz/consultar-chave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chaves: nfes }),
+      })
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean
+        erro?: boolean | string
+        mensagem?: string
+        importadas?: number
+      } | null
+      if (!res.ok || !json) {
+        houveErro = true
+        partes.push(
+          (typeof json?.erro === 'string' && json.erro) || 'Falha ao consultar a SEFAZ por chave.',
+        )
+      } else {
+        importadas += Number(json.importadas) || 0
+        if (json.mensagem) partes.push(json.mensagem)
+        if (json.erro || !json.ok) houveErro = true
       }
     }
 
     return {
-      mensagem: json.mensagem || (json.ok ? 'Importação concluída.' : 'Nenhuma nota importada.'),
-      erro: Boolean(json.erro) || !json.ok,
-      importadas: Number(json.importadas) || 0,
+      mensagem: partes.join(' ') || (importadas ? 'Importação concluída.' : 'Nenhuma nota importada.'),
+      erro: houveErro && importadas === 0 && bloqueadasCte.length === 0,
+      importadas,
+      bloqueadasCte,
+      mensagemBloqueio,
     }
   } catch {
     return { mensagem: 'Não foi possível importar as notas por chave.', erro: true, importadas: 0 }

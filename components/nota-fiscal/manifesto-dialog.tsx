@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react'
 import { ChevronDown, Loader2, Pencil, Plus, X } from 'lucide-react'
+import { BotaoExplicarRejeicaoIa } from '@/components/consultor-fiscal/botao-explicar-rejeicao-ia'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDe } from '@/lib/ambiente'
 import { ieDaNota } from '@/lib/ie-emitente'
 import { avancarNumeracaoDuplicidadeApi } from '@/lib/configuracoes-client'
@@ -39,6 +41,18 @@ import {
 
 type MotoristaCadastro = { id: string; nome: string; cpf: string }
 type CadastroAberto = 'tracao' | 'reboque' | 'motorista' | null
+type CteOpcaoMdfe = {
+  id: string
+  chaveAcesso: string
+  numero: number
+  serie: number
+  valorPrestacao: number
+  ufInicio: string
+  ufFim: string
+  placaVeiculo: string
+  emitenteNome: string
+  tomadorNome: string
+}
 
 export function ManifestoDialog({
   nota,
@@ -96,6 +110,22 @@ function Formulario({
     nota.manifesto?.status !== 'REJEITADO'
   const [etapa, setEtapa] = useState<1 | 2>(1)
   const [notas, setNotas] = useState<NotaFiscalEmitida[]>(() => notasDoRascunho(nota))
+  const [ctesSelecionados, setCtesSelecionados] = useState<CteOpcaoMdfe[]>(() =>
+    (salvo?.chavesCte || []).map((chave) => ({
+      id: chave,
+      chaveAcesso: chave,
+      numero: 0,
+      serie: 0,
+      valorPrestacao: 0,
+      ufInicio: '',
+      ufFim: '',
+      placaVeiculo: '',
+      emitenteNome: '',
+      tomadorNome: '',
+    })),
+  )
+  const [ctesDisponiveis, setCtesDisponiveis] = useState<CteOpcaoMdfe[]>([])
+  const [adicionarCtes, setAdicionarCtes] = useState(false)
   const [peso, setPeso] = useState(salvo?.peso || pesoInicial(nota))
   const [cidadeOrigem, setCidadeOrigem] = useState(
     (reaproveitarCidades ? cidadeValorCorrigido(salvo?.cidadeOrigem) : '') ||
@@ -130,12 +160,19 @@ function Formulario({
         fetch('/api/transportes/veiculos', { cache: 'no-store' }),
         fetch('/api/transportes/motoristas', { cache: 'no-store' }),
       ])
+      if (!resV.ok || !resM.ok) {
+        const msg = !resV.ok
+          ? await mensagemErroResposta(resV, 'Não foi possível carregar a frota.')
+          : await mensagemErroResposta(resM, 'Não foi possível carregar a frota.')
+        setErro(msg)
+        return
+      }
       const jsonV = (await resV.json()) as { veiculos?: Array<VeiculoDto & { mdfeJson?: string | null }> }
       const jsonM = (await resM.json()) as { motoristas?: MotoristaDto[] }
       setVeiculos((jsonV.veiculos || []).filter((v) => v.ativo !== false).map(veiculoApiParaMdfe))
       setMotoristas((jsonM.motoristas || []).filter((m) => m.ativo !== false).map(motoristaApiParaMdfe))
-    } catch {
-      setErro('Não foi possível carregar a frota de Transportes.')
+    } catch (erro) {
+      setErro(mensagemErroCatch(erro, 'Não foi possível carregar a frota de Transportes.'))
     }
   }
 
@@ -144,11 +181,57 @@ function Formulario({
   }, [])
 
   useEffect(() => {
-    if (!menuEmitir && !adicionarNotas && !cadastro) return
+    void (async () => {
+      try {
+        const res = await fetch('/api/cte?origem=EMITIDA', { cache: 'no-store' })
+        const json = (await res.json()) as {
+          ok?: boolean
+          ctes?: Array<{
+            id: string
+            chaveAcesso: string
+            numero: number
+            serie: number
+            valorPrestacao: number
+            ufInicio: string
+            ufFim: string
+            placaVeiculo: string
+            emitenteNome: string
+            tomadorNome: string
+          }>
+        }
+        if (!json.ok || !json.ctes) return
+        const lista = json.ctes.map((c) => ({
+          id: c.id,
+          chaveAcesso: c.chaveAcesso,
+          numero: c.numero,
+          serie: c.serie,
+          valorPrestacao: c.valorPrestacao,
+          ufInicio: c.ufInicio,
+          ufFim: c.ufFim,
+          placaVeiculo: c.placaVeiculo,
+          emitenteNome: c.emitenteNome,
+          tomadorNome: c.tomadorNome,
+        }))
+        setCtesDisponiveis(lista)
+        setCtesSelecionados((atual) =>
+          atual.map((item) => {
+            const match = lista.find((c) => c.chaveAcesso === item.chaveAcesso)
+            return match || item
+          }),
+        )
+      } catch {
+        /* seletor de CT-e fica vazio */
+      }
+    })()
+  }, [])
+
+  useEffect(() => {
+    if (!menuEmitir && !adicionarNotas && !adicionarCtes && !cadastro) return
     function tecla(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       setMenuEmitir(false)
       setAdicionarNotas(false)
+      setAdicionarCtes(false)
       if (cadastro === 'tracao' || cadastro === 'reboque') return
       setCadastro(null)
     }
@@ -156,6 +239,7 @@ function Formulario({
       const alvo = event.target as HTMLElement
       if (menuEmitir && !alvo.closest('[data-menu-emitir]')) setMenuEmitir(false)
       if (adicionarNotas && !alvo.closest('[data-adicionar-notas]')) setAdicionarNotas(false)
+      if (adicionarCtes && !alvo.closest('[data-adicionar-ctes]')) setAdicionarCtes(false)
     }
     document.addEventListener('keydown', tecla)
     document.addEventListener('mousedown', fora)
@@ -163,9 +247,15 @@ function Formulario({
       document.removeEventListener('keydown', tecla)
       document.removeEventListener('mousedown', fora)
     }
-  }, [menuEmitir, adicionarNotas, cadastro])
+  }, [menuEmitir, adicionarNotas, adicionarCtes, cadastro])
 
   const valorCarga = notas.reduce((soma, item) => soma + item.total, 0)
+  const chavesCteSelecionadas = ctesSelecionados
+    .map((c) => c.chaveAcesso.replace(/\D/g, ''))
+    .filter((c) => c.length === 44)
+  const ctesParaIncluir = ctesDisponiveis.filter(
+    (c) => !ctesSelecionados.some((s) => s.chaveAcesso === c.chaveAcesso),
+  )
   const salvas = lerNotasEmitidas()
   const disponiveis = salvas.filter((item) => item.produtorId === nota.produtorId && item.status === 'AUTORIZADA' && item.protocolo && item.chaveAcesso.replace(/\D/g, '').length === 44 && item.manifesto?.status !== 'AUTORIZADO' && !notas.some((atual) => atual.id === item.id))
   const tracao = veiculos.filter((item) => item.tipo === 'tracao')
@@ -263,162 +353,180 @@ function Formulario({
     setEnviando(true)
     setMenuEmitir(false)
     const manifestoAtual = nota.manifesto
-    const reutiliza = Boolean(
-      manifestoAtual &&
+    const serieCpf = (produtor.documento || '').replace(/\D/g, '').length === 11 ? 920 : undefined
+    const rascunhoFoto = foto()
+    const MAX_TENTATIVAS_DUPLICIDADE = 30
+
+    try {
+      let numero: number
+      let serie: number
+      const reutilizaOk =
+        manifestoAtual &&
         manifestoAtual.status !== 'AUTORIZADO' &&
         manifestoAtual.status !== 'ENCERRADO' &&
-        manifestoAtual.status !== 'CANCELADO',
-    )
-    const temNumero = Number(manifestoAtual?.numero) >= 1
-    let numero: number
-    let serie: number
-    try {
-      if (reutiliza && temNumero) {
+        manifestoAtual.status !== 'CANCELADO' &&
+        manifestoAtual.status !== 'REJEITADO' &&
+        Number(manifestoAtual.numero) >= 1
+      if (reutilizaOk) {
         numero = manifestoAtual!.numero
-        serie =
-          manifestoAtual?.serie ||
-          ((produtor.documento || '').replace(/\D/g, '').length === 11 ? 920 : 1)
+        serie = manifestoAtual?.serie || serieCpf || 1
       } else {
-        const reservado = await reservarNumeroMdfe(produtor.documento)
+        const reservado = await reservarNumeroMdfe(produtor.documento, serieCpf)
         numero = reservado.numero
         serie = reservado.serie
       }
-    } catch (error) {
-      setEnviando(false)
-      onConcluido(
-        error instanceof Error ? error.message : 'Não foi possível reservar o número do MDF-e.',
-        true,
-      )
-      return
-    }
-    const chaveAnterior = (manifestoAtual?.chave || '').replace(/\D/g, '')
-    const mesmaNumeracao =
-      temNumero && chaveAnterior.length === 44 && Number(chaveAnterior.slice(25, 34)) === numero
-    const pedido = {
-      certificadoPfx: produtor.certificadoPfx,
-      certificadoSenha: produtor.certificadoSenha,
-      emitente: {
-        nome: produtor.nome,
-        documento: produtor.documento,
-        inscricaoEstadual: ieDaNota(nota, produtor, propriedade),
-        logradouro: produtor.endereco || 'ZONA RURAL',
-        numero: produtor.numero || 'SN',
-        bairro: produtor.bairro || 'ZONA RURAL',
-        municipio: produtor.municipio || origem.municipio,
-        uf: produtor.uf || origem.uf,
-        cep: produtor.cep || '',
-        telefone: produtor.telefone,
-      },
-      chaveNfe: notas[0]?.chaveAcesso || nota.chaveAcesso,
-      chavesNfe: notas.map((item) => item.chaveAcesso),
-      valorCarga,
-      pesoKg: lerNumero(peso),
-      ufIni: origem.uf,
-      ufFim: destino.uf,
-      ufsPercurso: percurso,
-      municipioCarrega: origem.municipio,
-      municipioDescarga: destino.municipio,
-      placa: veiculo.placa,
-      ufVeiculo: veiculo.uf,
-      taraKg,
-      tpRod: veiculo.tpRod,
-      tpCar: veiculo.tpCar,
-      proprietario: donoDe(veiculo),
-      condutorNome: motorista.nome,
-      condutorCpf: motorista.cpf,
-      serie,
-      numero,
-      cMDFe: mesmaNumeracao ? codigoAleatorioDaChave(chaveAnterior) : undefined,
-      reboques: escolhidos.map((item) => ({
-        placa: item.placa,
-        uf: item.uf,
-        taraKg: lerNumero(tarasReboque[item.id] || (item.taraKg ? String(item.taraKg) : '')),
-        capKg: lerNumero(capsReboque[item.id] || String(item.capKg || '')),
-        tpCar: item.tpCar,
-        proprietario: donoDe(item),
-      })),
-      seguradoraCnpj: cnpj,
-      apolice: apoliceLimpa,
-      ambiente: ambienteDe(nota.ambiente),
-    }
-    try {
-      const resposta = await fetch('/api/mdfe/autorizar', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pedido),
-      })
-      const retorno = (await resposta.json()) as RetornoSefaz & {
-        chave?: string
-        numero?: number
-        serie?: number
-        duplicidade?: boolean
-      }
-      const duplicidade = Boolean(retorno.duplicidade || ehDuplicidadeMdfe(retorno.cStat))
-      const statusManifesto = retorno.autorizado
-        ? ('AUTORIZADO' as const)
-        : duplicidade
-          ? ('REJEITADO' as const)
-          : ('RECUSADO' as const)
-      const manifesto = {
-        // Nunca grave chave/protocolo/dh vindos de mensagem de rejeição
-        chave: retorno.autorizado ? retorno.chave || '' : '',
-        numero: retorno.numero || numero,
-        serie: retorno.serie || serie,
-        status: statusManifesto,
-        protocolo: retorno.autorizado ? retorno.protocolo : undefined,
-        cStat: retorno.cStat,
-        motivo: retorno.xMotivo,
-        dhAutorizacao: retorno.autorizado ? retorno.dhRecbto : undefined,
-        xml: retorno.autorizado ? retorno.xml : undefined,
-        ambiente: ambienteDe(nota.ambiente),
-        rascunho: foto(),
-      }
-      for (const item of notas) gravarNota({ ...item, manifesto })
 
-      if (duplicidade) {
-        const proximoSugerido = (retorno.numero || numero) + 1
-        const avancar = window.confirm(
-          `${retorno.xMotivo || 'Duplicidade na SEFAZ.'}\n\n` +
-            `Marcar o nº ${retorno.numero || numero} (série ${retorno.serie || serie}) como já usado ` +
-            `e liberar o próximo (${proximoSugerido}) para retransmitir?`,
-        )
-        if (avancar) {
-          try {
-            const { proximo } = await avancarNumeracaoDuplicidadeApi({
-              tipo: 'mdfe',
-              serie: retorno.serie || serie,
-              numero: retorno.numero || numero,
-            })
-            onConcluido(
-              `MDF-e rejeitado por duplicidade. Numeração avançada — próximo será ${proximo}. ` +
-                `Exclua o manifesto rejeitado na lista e emita novamente.`,
-              true,
-            )
-          } catch (error) {
-            onConcluido(
-              error instanceof Error
-                ? error.message
-                : 'Duplicidade registrada, mas falhou ao avançar a numeração. Ajuste em Configurações → Numeração.',
-              true,
-            )
-          }
-        } else {
+      let tentativasDup = 0
+      let ultimoMotivo = ''
+
+      while (true) {
+        const chaveAnterior = (manifestoAtual?.chave || '').replace(/\D/g, '')
+        const mesmaNumeracao =
+          Number(manifestoAtual?.numero) === numero &&
+          chaveAnterior.length === 44 &&
+          Number(chaveAnterior.slice(25, 34)) === numero
+        const pedido = {
+          certificadoPfx: produtor.certificadoPfx,
+          certificadoSenha: produtor.certificadoSenha,
+          emitente: {
+            nome: produtor.nome,
+            documento: produtor.documento,
+            inscricaoEstadual: ieDaNota(nota, produtor, propriedade),
+            logradouro: produtor.endereco || 'ZONA RURAL',
+            numero: produtor.numero || 'SN',
+            bairro: produtor.bairro || 'ZONA RURAL',
+            municipio: produtor.municipio || origem.municipio,
+            uf: produtor.uf || origem.uf,
+            cep: produtor.cep || '',
+            telefone: produtor.telefone,
+          },
+          chaveNfe: notas[0]?.chaveAcesso || nota.chaveAcesso,
+          chavesNfe: notas.map((item) => item.chaveAcesso),
+          chavesCte: chavesCteSelecionadas,
+          valorCarga,
+          pesoKg: lerNumero(peso),
+          ufIni: origem.uf,
+          ufFim: destino.uf,
+          ufsPercurso: percurso,
+          municipioCarrega: origem.municipio,
+          municipioDescarga: destino.municipio,
+          placa: veiculo.placa,
+          ufVeiculo: veiculo.uf,
+          taraKg,
+          tpRod: veiculo.tpRod,
+          tpCar: veiculo.tpCar,
+          proprietario: donoDe(veiculo),
+          condutorNome: motorista.nome,
+          condutorCpf: motorista.cpf,
+          serie,
+          numero,
+          cMDFe: mesmaNumeracao ? codigoAleatorioDaChave(chaveAnterior) : undefined,
+          reboques: escolhidos.map((item) => ({
+            placa: item.placa,
+            uf: item.uf,
+            taraKg: lerNumero(tarasReboque[item.id] || (item.taraKg ? String(item.taraKg) : '')),
+            capKg: lerNumero(capsReboque[item.id] || String(item.capKg || '')),
+            tpCar: item.tpCar,
+            proprietario: donoDe(item),
+          })),
+          seguradoraCnpj: cnpj,
+          apolice: apoliceLimpa,
+          ambiente: ambienteDe(nota.ambiente),
+        }
+
+        const resposta = await fetch('/api/mdfe/autorizar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(pedido),
+        })
+        let retorno: RetornoSefaz & {
+          chave?: string
+          numero?: number
+          serie?: number
+          duplicidade?: boolean
+        }
+        try {
+          retorno = (await resposta.json()) as typeof retorno
+        } catch {
           onConcluido(
-            `${retorno.cStat ? `${retorno.cStat} ` : ''}${retorno.xMotivo || 'Duplicidade na SEFAZ.'} ` +
-              `Ajuste o último nº MDF-e em Configurações → Numeração e retransmita.`,
+            await mensagemErroResposta(resposta, 'A SEFAZ não devolveu uma resposta do MDF-e.'),
             true,
           )
+          return
         }
+        if (!resposta.ok) {
+          const motivo =
+            mensagemDePayload(retorno) ||
+            (await mensagemErroResposta(resposta, 'Falha ao autorizar o MDF-e.'))
+          onConcluido(motivo, true)
+          return
+        }
+        if (!retorno || typeof retorno.xMotivo !== 'string') {
+          const motivo = mensagemDePayload(retorno) || 'A SEFAZ não respondeu.'
+          onConcluido(motivo, true)
+          return
+        }
+        const duplicidade = Boolean(retorno.duplicidade || ehDuplicidadeMdfe(retorno.cStat))
+        ultimoMotivo = retorno.xMotivo || ultimoMotivo
+
+        if (duplicidade) {
+          tentativasDup += 1
+          const usado = retorno.numero || numero
+          const serieUsada = retorno.serie || serie
+          await avancarNumeracaoDuplicidadeApi({
+            tipo: 'mdfe',
+            serie: serieUsada,
+            numero: usado,
+          })
+          if (tentativasDup >= MAX_TENTATIVAS_DUPLICIDADE) {
+            for (const item of notas) {
+              const { manifesto: _ignorado, ...rest } = item
+              gravarNota({ ...rest })
+            }
+            onConcluido(
+              `MDF-e em duplicidade até o nº ${usado}. Numeração em ${usado + 1}. ` +
+                `Ajuste o último nº MDF-e em Configurações → Numeração (série ${serieUsada}) e tente de novo.`,
+              true,
+            )
+            return
+          }
+          const reservado = await reservarNumeroMdfe(produtor.documento, serieUsada)
+          numero = reservado.numero
+          serie = reservado.serie
+          continue
+        }
+
+        const statusManifesto = retorno.autorizado
+          ? ('AUTORIZADO' as const)
+          : ('RECUSADO' as const)
+        const manifesto = {
+          chave: retorno.autorizado ? retorno.chave || '' : '',
+          numero: retorno.numero || numero,
+          serie: retorno.serie || serie,
+          status: statusManifesto,
+          protocolo: retorno.autorizado ? retorno.protocolo : undefined,
+          cStat: retorno.cStat,
+          motivo: retorno.xMotivo,
+          dhAutorizacao: retorno.autorizado ? retorno.dhRecbto : undefined,
+          xml: retorno.autorizado ? retorno.xml : undefined,
+          ambiente: ambienteDe(nota.ambiente),
+          rascunho: rascunhoFoto,
+        }
+        for (const item of notas) gravarNota({ ...item, manifesto })
+
+        const pulos =
+          tentativasDup > 0
+            ? ` (pulei ${tentativasDup} número${tentativasDup > 1 ? 's' : ''} já usado${tentativasDup > 1 ? 's' : ''} na SEFAZ)`
+            : ''
+        const protocolo = retorno.autorizado && retorno.protocolo ? ` Protocolo ${retorno.protocolo}.` : ''
+        onConcluido(
+          `${retorno.cStat ? `${retorno.cStat} ` : ''}${retorno.xMotivo || ultimoMotivo || 'A SEFAZ não respondeu.'}${protocolo}${pulos}`,
+          !retorno.autorizado,
+        )
         return
       }
-
-      const protocolo = retorno.autorizado && retorno.protocolo ? ` Protocolo ${retorno.protocolo}.` : ''
-      onConcluido(
-        `${retorno.cStat ? `${retorno.cStat} ` : ''}${retorno.xMotivo || 'A SEFAZ não respondeu.'}${protocolo}`,
-        !retorno.autorizado,
-      )
-    } catch {
-      onConcluido('Não foi possível falar com o serviço do manifesto.', true)
+    } catch (error) {
+      onConcluido(mensagemErroCatch(error, 'Não foi possível falar com o serviço do manifesto.'), true)
     } finally {
       setEnviando(false)
     }
@@ -439,6 +547,8 @@ function Formulario({
       seguradora,
       apolice,
       notaIds: notas.map((item) => item.id),
+      cteIds: ctesSelecionados.map((item) => item.id),
+      chavesCte: chavesCteSelecionadas,
     }
   }
 
@@ -545,6 +655,17 @@ function Formulario({
             setAdicionarNotas(false)
           }}
           onRemover={(id) => setNotas((atual) => atual.filter((item) => item.id !== id))}
+          ctes={ctesSelecionados}
+          adicionarCtes={adicionarCtes}
+          ctesDisponiveis={ctesParaIncluir}
+          onAlternarCtes={() => setAdicionarCtes((atual) => !atual)}
+          onIncluirCte={(item) => {
+            setCtesSelecionados((atual) => [...atual, item])
+            setAdicionarCtes(false)
+          }}
+          onRemoverCte={(chave) =>
+            setCtesSelecionados((atual) => atual.filter((item) => item.chaveAcesso !== chave))
+          }
         />
       ) : (
         <EtapaTransporte
@@ -619,7 +740,12 @@ function Formulario({
           <Campo label="Apólice" value={apolice} onChange={setApolice} />
         </div>
       )}
-      {erro && <p className="mt-4 text-sm font-medium text-[#8a1f15]">{erro}</p>}
+      {erro ? (
+        <div className="mt-4 space-y-2">
+          <p className="text-sm font-medium text-[#8a1f15]">{erro}</p>
+          <BotaoExplicarRejeicaoIa motivo={erro} modulo="MDFE" />
+        </div>
+      ) : null}
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => setInfoAberta((atual) => !atual)} className="inline-flex h-11 items-center gap-2 rounded-lg border border-[#d9dddb] bg-white px-4 text-sm font-semibold text-[#2b2f2d]">
           <Plus className="size-4" />
@@ -670,7 +796,12 @@ function Formulario({
                   }),
                 })
                 const json = (await res.json()) as { ok?: boolean; item?: MotoristaDto; erro?: string }
-                if (!res.ok || !json.ok || !json.item) throw new Error(json.erro || 'Falha ao salvar motorista.')
+                if (!res.ok || !json.ok || !json.item) {
+                  const msg =
+                    mensagemDePayload(json) ||
+                    (await mensagemErroResposta(res, 'Falha ao salvar motorista.'))
+                  throw new Error(msg)
+                }
                 const salvoMotorista = motoristaApiParaMdfe(json.item)
                 setMotoristas((atual) =>
                   atual.some((m) => m.id === salvoMotorista.id)
@@ -692,48 +823,70 @@ function Formulario({
           inicial={editandoId ? veiculos.find((item) => item.id === editandoId) : undefined}
           produtores={produtores}
           clientes={clientes}
-          onClose={() => setCadastro(null)}
-          onSalvar={(item) => {
-            void (async () => {
-              try {
-                const res = await fetch('/api/transportes/veiculos', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(veiculoMdfeParaApi(item)),
-                })
-                const json = (await res.json()) as {
-                  ok?: boolean
-                  item?: VeiculoDto & { mdfeJson?: string | null }
-                  erro?: string
-                }
-                if (!res.ok || !json.ok || !json.item) throw new Error(json.erro || 'Falha ao salvar veículo.')
-                const salvoVeiculo = veiculoApiParaMdfe(json.item)
-                setVeiculos((atual) =>
-                  atual.some((v) => v.id === salvoVeiculo.id)
-                    ? atual.map((v) => (v.id === salvoVeiculo.id ? salvoVeiculo : v))
-                    : [...atual, salvoVeiculo],
-                )
-                if (salvoVeiculo.tipo === 'tracao') setVeiculoId(salvoVeiculo.id)
-                else {
-                  if (!reboqueIds.includes(salvoVeiculo.id) && reboqueIds.length >= 3) {
-                    setErro('O manifesto aceita até 3 reboques.')
-                  } else {
-                    setReboqueIds((atual) =>
-                      atual.includes(salvoVeiculo.id) ? atual : [...atual, salvoVeiculo.id],
-                    )
-                  }
-                  if (salvoVeiculo.capKg) {
-                    setCapsReboque((atual) => ({
-                      ...atual,
-                      [salvoVeiculo.id]: String(salvoVeiculo.capKg).replace('.', ','),
-                    }))
-                  }
-                }
-                setCadastro(null)
-              } catch (error) {
-                setErro(error instanceof Error ? error.message : 'Falha ao salvar veículo.')
+          onClose={() => {
+            if (!enviando) {
+              setCadastro(null)
+              setEditandoId(null)
+            }
+          }}
+          onSalvar={async (item) => {
+            const res = await fetch('/api/transportes/veiculos', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(veiculoMdfeParaApi(item)),
+            })
+            let json: {
+              ok?: boolean
+              item?: VeiculoDto & { mdfeJson?: string | null }
+              erro?: string
+            } = {}
+            try {
+              json = (await res.json()) as typeof json
+            } catch {
+              throw new Error(await mensagemErroResposta(res, 'A API de veículos não respondeu corretamente.'))
+            }
+            if (!res.ok || !json.ok || !json.item) {
+              const msg =
+                mensagemDePayload(json) || (await mensagemErroResposta(res, 'Falha ao salvar veículo.'))
+              throw new Error(msg)
+            }
+            const salvoVeiculo = veiculoApiParaMdfe(json.item)
+            // Garante o papel (tração/reboque) do formulário — evita cair como tração por tipo CAMINHAO.
+            const papel = item.tipo
+            const normalizado: VeiculoCadastro = { ...salvoVeiculo, tipo: papel }
+            setVeiculos((atual) =>
+              atual.some((v) => v.id === normalizado.id)
+                ? atual.map((v) => (v.id === normalizado.id ? normalizado : v))
+                : [...atual, normalizado],
+            )
+            setErro('')
+            if (papel === 'tracao') {
+              setVeiculoId(normalizado.id)
+              setTaraTracao(String(normalizado.taraKg || item.taraKg || '').replace('.', ','))
+            } else {
+              if (!reboqueIds.includes(normalizado.id) && reboqueIds.length >= 3) {
+                throw new Error('O manifesto aceita até 3 reboques.')
               }
-            })()
+              setReboqueIds((atual) =>
+                atual.includes(normalizado.id) ? atual : [...atual, normalizado.id],
+              )
+              const cap = normalizado.capKg ?? item.capKg
+              if (cap) {
+                setCapsReboque((atual) => ({
+                  ...atual,
+                  [normalizado.id]: String(cap).replace('.', ','),
+                }))
+              }
+              const tara = normalizado.taraKg || item.taraKg
+              if (tara) {
+                setTarasReboque((atual) => ({
+                  ...atual,
+                  [normalizado.id]: String(tara).replace('.', ','),
+                }))
+              }
+            }
+            setEditandoId(null)
+            setCadastro(null)
           }}
         />
       )}
@@ -751,6 +904,12 @@ function EtapaNotas({
   onAlternarNotas,
   onIncluir,
   onRemover,
+  ctes,
+  adicionarCtes,
+  ctesDisponiveis,
+  onAlternarCtes,
+  onIncluirCte,
+  onRemoverCte,
 }: {
   notas: NotaFiscalEmitida[]
   produtores: ProdutorCadastro[]
@@ -761,70 +920,151 @@ function EtapaNotas({
   onAlternarNotas: () => void
   onIncluir: (nota: NotaFiscalEmitida) => void
   onRemover: (id: string) => void
+  ctes: CteOpcaoMdfe[]
+  adicionarCtes: boolean
+  ctesDisponiveis: CteOpcaoMdfe[]
+  onAlternarCtes: () => void
+  onIncluirCte: (cte: CteOpcaoMdfe) => void
+  onRemoverCte: (chave: string) => void
 }) {
   return (
-    <div className="mt-5 rounded-xl border border-[#e4e6e4] p-3">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-[#e4e6e4] text-left text-[13px] font-bold text-[#2b2f2d]">
-              <th className="w-12 px-2 py-3" />
-              <th className="px-2 py-3">Nº NFe</th>
-              <th className="px-2 py-3">Origem</th>
-              <th className="px-2 py-3">Emitente</th>
-              <th className="px-2 py-3">Cidade Inicial</th>
-              <th className="px-2 py-3">Cidade final</th>
-              <th className="px-2 py-3 text-right">Valor total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {notas.map((item, indice) => {
-              const locais = locaisDaNota(item, produtores, propriedades, clientes)
-              return (
-                <tr key={item.id} className="border-b border-[#f0f1f0]">
-                  <td className="px-2 py-3">
-                    <span className="inline-flex size-7 items-center justify-center rounded-md border border-[#e4e6e4] text-sm">{indice + 1}</span>
-                  </td>
-                  <td className="px-2 py-3 font-medium">{item.numeroNota}</td>
-                  <td className="px-2 py-3">
-                    <span className="inline-flex rounded-full border border-[#d5dbd7] px-2.5 py-0.5 text-xs">Emitida</span>
-                  </td>
-                  <td className="max-w-40 truncate px-2 py-3 uppercase">{locais.emitente}</td>
-                  <td className="max-w-36 truncate px-2 py-3">{locais.cidadeInicial}</td>
-                  <td className="px-2 py-3 whitespace-nowrap">{locais.cidadeFinal}</td>
-                  <td className="px-2 py-3 text-right whitespace-nowrap">
-                    {formatCurrency(item.total)}
-                    {notas.length > 1 && (
-                      <button type="button" aria-label={`Remover nota ${item.numeroNota}`} onClick={() => onRemover(item.id)} className="ml-2 inline-flex size-7 items-center justify-center rounded-md text-[#5b625f] hover:bg-[#f4f5f4]">
-                        <X className="size-3.5" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+    <div className="mt-5 space-y-4">
+      <div className="rounded-xl border border-[#e4e6e4] p-3">
+        <p className="mb-2 text-sm font-semibold text-[#2b2f2d]">NF-e da carga</p>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[#e4e6e4] text-left text-[13px] font-bold text-[#2b2f2d]">
+                <th className="w-12 px-2 py-3" />
+                <th className="px-2 py-3">Nº NFe</th>
+                <th className="px-2 py-3">Origem</th>
+                <th className="px-2 py-3">Emitente</th>
+                <th className="px-2 py-3">Cidade Inicial</th>
+                <th className="px-2 py-3">Cidade final</th>
+                <th className="px-2 py-3 text-right">Valor total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {notas.map((item, indice) => {
+                const locais = locaisDaNota(item, produtores, propriedades, clientes)
+                return (
+                  <tr key={item.id} className="border-b border-[#f0f1f0]">
+                    <td className="px-2 py-3">
+                      <span className="inline-flex size-7 items-center justify-center rounded-md border border-[#e4e6e4] text-sm">{indice + 1}</span>
+                    </td>
+                    <td className="px-2 py-3 font-medium">{item.numeroNota}</td>
+                    <td className="px-2 py-3">
+                      <span className="inline-flex rounded-full border border-[#d5dbd7] px-2.5 py-0.5 text-xs">Emitida</span>
+                    </td>
+                    <td className="max-w-40 truncate px-2 py-3 uppercase">{locais.emitente}</td>
+                    <td className="max-w-36 truncate px-2 py-3">{locais.cidadeInicial}</td>
+                    <td className="px-2 py-3 whitespace-nowrap">{locais.cidadeFinal}</td>
+                    <td className="px-2 py-3 text-right whitespace-nowrap">
+                      {formatCurrency(item.total)}
+                      {notas.length > 1 && (
+                        <button type="button" aria-label={`Remover nota ${item.numeroNota}`} onClick={() => onRemover(item.id)} className="ml-2 inline-flex size-7 items-center justify-center rounded-md text-[#5b625f] hover:bg-[#f4f5f4]">
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="relative mt-3" data-adicionar-notas>
+          <button type="button" aria-expanded={adicionarNotas} onClick={onAlternarNotas} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#b7e0c2] text-sm font-semibold text-primary">
+            <Plus className="size-4" />
+            Adicionar mais notas
+          </button>
+          {adicionarNotas && (
+            <div className="absolute top-full right-0 left-0 z-20 mt-1 max-h-48 overflow-auto rounded-lg border border-[#e4e6e4] bg-white shadow-lg">
+              {disponiveis.length === 0 ? (
+                <p className="px-3 py-3 text-sm text-[#5b625f]">Não há outra nota autorizada deste produtor para incluir.</p>
+              ) : (
+                disponiveis.map((item) => (
+                  <button key={item.id} type="button" onClick={() => onIncluir(item)} className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm hover:bg-[#f4f5f4]">
+                    <span>Nota {item.numeroNota}</span>
+                    <span>{formatCurrency(item.total)}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </div>
-      <div className="relative mt-3" data-adicionar-notas>
-        <button type="button" aria-expanded={adicionarNotas} onClick={onAlternarNotas} className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#b7e0c2] text-sm font-semibold text-primary">
-          <Plus className="size-4" />
-          Adicionar mais notas
-        </button>
-        {adicionarNotas && (
-          <div className="absolute top-full right-0 left-0 z-20 mt-1 max-h-48 overflow-auto rounded-lg border border-[#e4e6e4] bg-white shadow-lg">
-            {disponiveis.length === 0 ? (
-              <p className="px-3 py-3 text-sm text-[#5b625f]">Não há outra nota autorizada deste produtor para incluir.</p>
-            ) : (
-              disponiveis.map((item) => (
-                <button key={item.id} type="button" onClick={() => onIncluir(item)} className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm hover:bg-[#f4f5f4]">
-                  <span>Nota {item.numeroNota}</span>
-                  <span>{formatCurrency(item.total)}</span>
+
+      <div className="rounded-xl border border-[#d6e4f5] bg-[#f5f9fd] p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-[#2b2f2d]">CT-e vinculados ({ctes.length})</p>
+          <span className="text-xs text-[#5b625f]">Qtd. CT-e no DAMDFE</span>
+        </div>
+        {ctes.length === 0 ? (
+          <p className="mb-3 text-sm text-[#5b625f]">Nenhum CT-e emitido selecionado. Opcional para cargas só com NF-e.</p>
+        ) : (
+          <ul className="mb-3 space-y-2">
+            {ctes.map((cte) => (
+              <li
+                key={cte.chaveAcesso}
+                className="flex items-center justify-between gap-2 rounded-lg border border-[#cfe0f2] bg-white px-3 py-2 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium">
+                    CT-e {cte.serie}/{cte.numero || '—'}{' '}
+                    <span className="text-[#5b625f]">
+                      {cte.ufInicio || '—'} → {cte.ufFim || '—'}
+                    </span>
+                  </p>
+                  <p className="truncate font-mono text-xs text-[#5b625f]">{cte.chaveAcesso}</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Remover CT-e"
+                  onClick={() => onRemoverCte(cte.chaveAcesso)}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-[#5b625f] hover:bg-[#eef3f8]"
+                >
+                  <X className="size-3.5" />
                 </button>
-              ))
-            )}
-          </div>
+              </li>
+            ))}
+          </ul>
         )}
+        <div className="relative" data-adicionar-ctes>
+          <button
+            type="button"
+            aria-expanded={adicionarCtes}
+            onClick={onAlternarCtes}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#9ec3e8] text-sm font-semibold text-[#1d4f91]"
+          >
+            <Plus className="size-4" />
+            Incluir CT-e importado
+          </button>
+          {adicionarCtes && (
+            <div className="absolute top-full right-0 left-0 z-20 mt-1 max-h-48 overflow-auto rounded-lg border border-[#cfe0f2] bg-white shadow-lg">
+              {ctesDisponiveis.length === 0 ? (
+                <p className="px-3 py-3 text-sm text-[#5b625f]">
+                  Nenhum CT-e emitido disponível. Importe em /notas (aba do produtor).
+                </p>
+              ) : (
+                ctesDisponiveis.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onIncluirCte(item)}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm hover:bg-[#f5f9fd]"
+                  >
+                    <span>
+                      CT-e {item.serie}/{item.numero} · {item.ufInicio}→{item.ufFim}
+                      {item.placaVeiculo ? ` · ${item.placaVeiculo}` : ''}
+                    </span>
+                    <span>{formatCurrency(item.valorPrestacao)}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -980,7 +1220,7 @@ function CadastroRapido({
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" onMouseDown={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" role="dialog" aria-label="Novo motorista" onMouseDown={(event) => event.stopPropagation()}>
         <div className="flex items-start justify-between gap-3">
           <h3 className="text-lg font-semibold">{inicial ? 'Editar motorista' : 'Novo motorista'}</h3>

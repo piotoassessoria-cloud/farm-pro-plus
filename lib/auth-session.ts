@@ -1,6 +1,8 @@
-/** Assinatura de sessão (Edge + Node) — cookie `agronota_session`. */
+/** Assinatura de sessão (Edge + Node) — cookie `farmpro_session`. */
 
-export const SESSION_COOKIE = 'agronota_session'
+export const SESSION_COOKIE = 'farmpro_session'
+/** Cookie de sessão legado (pré-rebrand) — lido uma vez e migrado para `SESSION_COOKIE`. */
+export const SESSION_COOKIE_LEGACY = 'agronota_session'
 export const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 14 // 14 dias
 
 export type SessionPayload = {
@@ -82,7 +84,7 @@ export function opcoesCookieSessao(headers?: Headers | null, maxAge = SESSION_MA
 }
 
 function authSecret() {
-  return process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || 'agronota-dev-secret-change-me'
+  return process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || 'farmpro-dev-secret-change-me'
 }
 
 function toBase64Url(bytes: ArrayBuffer | Uint8Array) {

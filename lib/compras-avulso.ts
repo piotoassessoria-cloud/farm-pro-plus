@@ -194,7 +194,11 @@ export async function processarAvulsoTransporte(input: {
   const centroCustoId = await idCentroPorCodigo(contaId, 'FROTA')
   const existente = await prisma.lancamentoFinanceiro.findUnique({
     where: {
-      origemTipo_origemId: { origemTipo: 'DESPESA_TRANSPORTE', origemId: despesa.id },
+      contaId_origemTipo_origemId: {
+        contaId,
+        origemTipo: 'DESPESA_TRANSPORTE',
+        origemId: despesa.id,
+      },
     },
   })
   if (existente) {

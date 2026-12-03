@@ -1,17 +1,18 @@
 import { enviarEmail, type PedidoEmail } from '@/lib/email/enviar'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
   let pedido: PedidoEmail
   try {
     pedido = (await request.json()) as PedidoEmail
   } catch {
-    return Response.json({ ok: false, erro: 'Pedido inválido.' }, { status: 400 })
+    return jsonErro(400, 'Pedido inválido.')
   }
   try {
     await enviarEmail(pedido)
     return Response.json({ ok: true })
   } catch (erro) {
-    return Response.json({ ok: false, erro: mensagemSegura(erro) }, { status: 400 })
+    return jsonErro(400, mensagemSegura(erro))
   }
 }
 

@@ -15,6 +15,7 @@ import {
   Toast,
 } from '@/components/cadastro-ui'
 
+import { InputDataBR } from '@/components/padrao'
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
 import {
   formatBRL,
@@ -26,6 +27,7 @@ import {
   type SafraDto,
   type TalhaoDto,
 } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 type ItemEstoqueOpcao = {
   id: string
@@ -73,7 +75,9 @@ export default function PlantioColheitaPage() {
         fetch('/api/plantio/talhoes', { cache: 'no-store' }),
         fetch('/api/estoque', { cache: 'no-store' }),
       ])
-      if (!resSafras.ok || !resTalhoes.ok || !resEstoque.ok) throw new Error('Não foi possível carregar listas.')
+      if (!resSafras.ok) throw new Error(await mensagemErroResposta(resSafras, 'Não foi possível carregar listas.'))
+      if (!resTalhoes.ok) throw new Error(await mensagemErroResposta(resTalhoes, 'Não foi possível carregar listas.'))
+      if (!resEstoque.ok) throw new Error(await mensagemErroResposta(resEstoque, 'Não foi possível carregar listas.'))
       const dadoSafras = (await resSafras.json()) as { safras: SafraDto[] }
       const dadoTalhoes = (await resTalhoes.json()) as { talhoes: TalhaoDto[] }
       const dadoEstoque = (await resEstoque.json()) as { itens: ItemEstoqueOpcao[] }
@@ -94,7 +98,7 @@ export default function PlantioColheitaPage() {
       if (filtroSafra) params.set('safraId', filtroSafra)
       const qs = params.toString()
       const res = await fetch(`/api/plantio/colheita${qs ? `?${qs}` : ''}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('Não foi possível carregar colheitas.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Não foi possível carregar colheitas.'))
       const dado = (await res.json()) as { colheitas: OperacaoDto[] }
       setColheitas(dado.colheitas || [])
     } catch (error) {
@@ -153,7 +157,11 @@ export default function PlantioColheitaPage() {
     try {
       const res = await fetch(`/api/plantio/colheita?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')),
+        )
+      }
       avisar('Colheita excluída.')
       await Promise.all([carregarColheitas(), carregarListas()])
     } catch (error) {
@@ -192,7 +200,12 @@ export default function PlantioColheitaPage() {
         entradaEstoque?: boolean
         lancamentoId?: string | null
       }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível registrar a colheita.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) ||
+            (await mensagemErroResposta(res, 'Não foi possível registrar a colheita.')),
+        )
+      }
       setAberto(false)
       const partes = ['Colheita registrada']
       if (dado.entradaEstoque) partes.push('entrada no estoque')
@@ -498,11 +511,11 @@ export default function PlantioColheitaPage() {
                 <span className="text-sm font-semibold text-foreground">
                   Data <span className="text-destructive">*</span>
                 </span>
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.dataOperacao}
-                  onChange={(event) => setForm((atual) => ({ ...atual, dataOperacao: event.target.value }))}
-                  className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:border-primary ${erros && !form.dataOperacao ? 'border-destructive' : 'border-input'}`}
+                  onChange={(dataOperacao) => setForm((atual) => ({ ...atual, dataOperacao }))}
+                  className="mt-1.5"
+                  error={erros && !form.dataOperacao}
                 />
               </label>
 

@@ -1,4 +1,5 @@
 /** Impressão DAMDFE → único layout em `lib/damdfe-pdf.ts` (pdf-lib, blocos Sem bordas). */
+import { mensagemErroResposta } from '@/lib/api-cliente'
 import { gerarDamdfePdf } from '@/lib/damdfe-pdf'
 import { ieDaNota } from '@/lib/ie-emitente'
 import { motoristaApiParaMdfe, veiculoApiParaMdfe } from '@/lib/mdfe-frota'
@@ -29,6 +30,12 @@ export async function pdfDoManifesto(nota: NotaFiscalEmitida): Promise<File> {
     fetch('/api/transportes/veiculos', { cache: 'no-store' }),
     fetch('/api/transportes/motoristas', { cache: 'no-store' }),
   ])
+  if (!resV.ok) {
+    throw new Error(await mensagemErroResposta(resV, 'Não foi possível carregar os veículos.'))
+  }
+  if (!resM.ok) {
+    throw new Error(await mensagemErroResposta(resM, 'Não foi possível carregar os motoristas.'))
+  }
   const jsonV = (await resV.json()) as { veiculos?: Array<VeiculoDto & { mdfeJson?: string | null }> }
   const jsonM = (await resM.json()) as { motoristas?: MotoristaDto[] }
   const veiculos = (jsonV.veiculos || []).map(veiculoApiParaMdfe)
@@ -106,6 +113,7 @@ export async function pdfDoManifesto(nota: NotaFiscalEmitida): Promise<File> {
       chave: item.chaveAcesso,
       valor: item.total,
     })),
+    qCte: manifesto.rascunho?.chavesCte?.length || manifesto.rascunho?.cteIds?.length || 0,
     homologacao: manifesto.ambiente !== 'producao',
   })
   return new File([new Uint8Array(bytes)], `DAMDFE-${manifesto.chave}.pdf`, { type: 'application/pdf' })

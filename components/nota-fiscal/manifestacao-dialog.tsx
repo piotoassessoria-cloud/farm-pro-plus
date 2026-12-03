@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { ambienteDe, carregarAmbiente, lerAmbiente, nomeAmbiente, type Ambiente } from '@/lib/ambiente'
 import { rotuloManifestacao } from '@/lib/nfe/manifestacao-rotulos'
 import type { RetornoSefaz, TipoManifestacaoDestinatario } from '@/lib/nfe/tipos'
@@ -165,13 +166,37 @@ async function enviarManifestacao({
         baixarXml: tipo === 'ciencia' || tipo === 'confirmacao',
       }),
     })
-    const retorno = (await resposta.json()) as RetornoSefaz & { xmlBaixado?: boolean }
+    let retorno: RetornoSefaz & { xmlBaixado?: boolean }
+    try {
+      retorno = (await resposta.json()) as RetornoSefaz & { xmlBaixado?: boolean }
+    } catch {
+      return {
+        autorizado: false,
+        cStat: '',
+        xMotivo: await mensagemErroResposta(resposta, 'A manifestação não devolveu uma resposta da SEFAZ.'),
+      }
+    }
+    if (!resposta.ok) {
+      const motivo =
+        mensagemDePayload(retorno) ||
+        (await mensagemErroResposta(resposta, 'Não foi possível manifestar na SEFAZ.'))
+      return { autorizado: false, cStat: String(retorno?.cStat || ''), xMotivo: motivo }
+    }
     if (!retorno || typeof retorno.xMotivo !== 'string') {
-      return { autorizado: false, cStat: '', xMotivo: 'A manifestação não devolveu uma resposta da SEFAZ.' }
+      const motivo = mensagemDePayload(retorno)
+      return {
+        autorizado: false,
+        cStat: String((retorno as RetornoSefaz | undefined)?.cStat || ''),
+        xMotivo: motivo || 'A manifestação não devolveu uma resposta da SEFAZ.',
+      }
     }
     return retorno
-  } catch {
-    return { autorizado: false, cStat: '', xMotivo: 'Não foi possível falar com o serviço de manifestação.' }
+  } catch (erro) {
+    return {
+      autorizado: false,
+      cStat: '',
+      xMotivo: mensagemErroCatch(erro, 'Não foi possível falar com o serviço de manifestação.'),
+    }
   }
 }
 

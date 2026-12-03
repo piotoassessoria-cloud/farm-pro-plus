@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { excluirSafra, listarSafras, metricasPlantio, upsertSafra } from '@/lib/persistencia-modulos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
@@ -19,10 +20,10 @@ export async function POST(request: Request) {
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (!dado?.nome || !dado?.cultura || !dado?.dataInicio) {
-    return Response.json({ ok: false, erro: 'Informe nome, cultura e data de início.' }, { status: 400 })
+    return jsonErro(400, 'Informe nome, cultura e data de início.')
   }
   try {
     const item = await upsertSafra({
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao criar safra.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
@@ -48,10 +49,10 @@ export async function PUT(request: Request) {
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
   if (!dado?.id || !dado?.nome || !dado?.cultura || !dado?.dataInicio) {
-    return Response.json({ ok: false, erro: 'Informe id, nome, cultura e data de início.' }, { status: 400 })
+    return jsonErro(400, 'Informe id, nome, cultura e data de início.')
   }
 
   const { prisma } = await import('@/lib/db')
@@ -59,7 +60,7 @@ export async function PUT(request: Request) {
     where: { id: String(dado.id), contaId: gate.contaId },
   })
   if (!existente) {
-    return Response.json({ ok: false, erro: 'Safra não encontrada.' }, { status: 404 })
+    return jsonErro(404, 'Safra não encontrada.')
   }
 
   try {
@@ -75,7 +76,7 @@ export async function PUT(request: Request) {
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao atualizar safra.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }
 
@@ -85,14 +86,14 @@ export async function DELETE(request: Request) {
 
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id da safra.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id da safra.')
 
   const { prisma } = await import('@/lib/db')
   const existente = await prisma.safra.findFirst({
     where: { id, contaId: gate.contaId },
   })
   if (!existente) {
-    return Response.json({ ok: false, erro: 'Safra não encontrada.' }, { status: 404 })
+    return jsonErro(404, 'Safra não encontrada.')
   }
 
   try {
@@ -100,6 +101,6 @@ export async function DELETE(request: Request) {
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

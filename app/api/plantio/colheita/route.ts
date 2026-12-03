@@ -1,5 +1,6 @@
 import { exigirSessao } from '@/lib/auth'
 import { excluirOperacao, listarOperacoes, registrarColheita } from '@/lib/persistencia-modulos'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -25,14 +26,19 @@ export async function POST(request: Request) {
   try {
     dado = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   if (!dado.safraId || !dado.talhaoId || !dado.dataOperacao || dado.quantidadeColhida == null) {
-    return Response.json(
-      { ok: false, erro: 'Informe safra, talhão, data e quantidade colhida.' },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Informe safra, talhão, data e quantidade colhida.')
+  }
+
+  const { prisma } = await import('@/lib/db')
+  const safra = await prisma.safra.findFirst({
+    where: { id: String(dado.safraId), contaId: gate.contaId },
+  })
+  if (!safra) {
+    return jsonErro(404, 'Safra não encontrada nesta conta.')
   }
 
   try {
@@ -46,12 +52,11 @@ export async function POST(request: Request) {
       unidadeMedida: dado.unidadeMedida ? String(dado.unidadeMedida) : 'KG',
       valorUnitario: dado.valorUnitario != null ? Number(dado.valorUnitario) : undefined,
       itemEstoqueId: dado.itemEstoqueId ? String(dado.itemEstoqueId) : null,
-      entradaEstoque: dado.entradaEstoque !== false && dado.entradaEstoque !== '0',
     })
     return Response.json({ ok: true, ...resultado })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao registrar colheita.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 400 })
+    return jsonErro(400, mensagem)
   }
 }
 
@@ -61,14 +66,20 @@ export async function DELETE(request: Request) {
 
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
-  if (!id) return Response.json({ ok: false, erro: 'Informe o id.' }, { status: 400 })
+  if (!id) return jsonErro(400, 'Informe o id.')
+
+  const { prisma } = await import('@/lib/db')
+  const op = await prisma.registroOperacao.findFirst({
+    where: { id, safra: { contaId: gate.contaId }, tipoOperacao: 'COLHEITA' },
+    select: { id: true },
+  })
+  if (!op) return jsonErro(404, 'Colheita não encontrada.')
 
   try {
     await excluirOperacao(id, gate.contaId)
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    const status = mensagem.includes('não encontr') ? 404 : 500
-    return Response.json({ ok: false, erro: mensagem }, { status })
+    return jsonErro(500, mensagem)
   }
 }

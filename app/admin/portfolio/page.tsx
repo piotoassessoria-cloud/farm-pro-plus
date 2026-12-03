@@ -11,6 +11,7 @@ import {
   ShieldAlert,
   Wrench,
 } from 'lucide-react'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { hrefManutencaoPreventiva } from '@/lib/transportes'
 import type { PortfolioFazenda, PortfolioKpis, PortfolioResposta } from '@/lib/admin-portfolio'
 import { buscarSessao, type UsuarioPublico } from '@/lib/auth-client'
@@ -111,12 +112,15 @@ export default function AdminPortfolioPage() {
       const res = await fetch('/api/admin/portfolio', { cache: 'no-store' })
       const json = (await res.json()) as PortfolioResposta | { ok: false; erro?: string }
       if (!res.ok || !('fazendas' in json)) {
-        setErro(('erro' in json && json.erro) || 'Não foi possível carregar o portfólio.')
+        setErro(
+          mensagemDePayload(json) ||
+            (await mensagemErroResposta(res, 'Não foi possível carregar o portfólio.')),
+        )
         return
       }
       setDados(json)
-    } catch {
-      setErro('Falha de rede ao carregar o portfólio.')
+    } catch (erro) {
+      setErro(mensagemErroCatch(erro, 'Não foi possível carregar o portfólio.'))
     } finally {
       setCarregando(false)
     }

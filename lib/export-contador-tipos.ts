@@ -3,6 +3,8 @@ export type PastasExportContador = {
   eventos: boolean
   compras: boolean
   mdfe: boolean
+  cteEmitidos: boolean
+  cteRecebidos: boolean
   resumo: boolean
 }
 
@@ -11,6 +13,8 @@ export const PASTAS_EXPORT_PADRAO: PastasExportContador = {
   eventos: true,
   compras: true,
   mdfe: true,
+  cteEmitidos: true,
+  cteRecebidos: true,
   resumo: true,
 }
 
@@ -21,6 +25,8 @@ export type ContagemExportContador = {
   comprasComXml: number
   comprasAguardandoXml: number
   mdfe: number
+  cteEmitidos: number
+  cteRecebidos: number
   linhasResumo: number
 }
 

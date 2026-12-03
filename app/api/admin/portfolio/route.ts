@@ -1,5 +1,6 @@
 import { exigirAdmin } from '@/lib/auth'
 import { montarPortfolioAdmin } from '@/lib/admin-portfolio'
+import { jsonErro } from '@/lib/api-resposta'
 
 /** Cockpit multi-fazenda — somente ADMIN. */
 export async function GET(request: Request) {
@@ -14,6 +15,6 @@ export async function GET(request: Request) {
     return Response.json(portfolio)
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : 'Falha ao montar o portfólio.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

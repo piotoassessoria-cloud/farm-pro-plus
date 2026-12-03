@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { exigirAdmin, hashSenha, normalizarEmail } from '@/lib/auth'
 import { ehFuncaoValida } from '@/lib/auth-client'
 import { prisma } from '@/lib/db'
+import { jsonErro } from '@/lib/api-resposta'
 
 function paraDto(u: {
   id: string
@@ -33,7 +34,7 @@ async function atualizar(request: Request, ctx: Ctx) {
   const alvo = await prisma.usuario.findUnique({ where: { id } })
   // Admin da assessoria gere utilizadores de qualquer conta.
   if (!alvo) {
-    return NextResponse.json({ ok: false, erro: 'Usuário não encontrado.' }, { status: 404 })
+    return jsonErro(404, 'Usuário não encontrado.')
   }
 
   try {
@@ -56,7 +57,7 @@ async function atualizar(request: Request, ctx: Ctx) {
     if (corpo.nome !== undefined) {
       const nome = String(corpo.nome).trim()
       if (nome.length < 2) {
-        return NextResponse.json({ ok: false, erro: 'Informe o nome completo.' }, { status: 400 })
+        return jsonErro(400, 'Informe o nome completo.')
       }
       data.nome = nome
     }
@@ -64,11 +65,11 @@ async function atualizar(request: Request, ctx: Ctx) {
     if (corpo.email !== undefined) {
       const email = normalizarEmail(String(corpo.email))
       if (!email.includes('@') || !email.includes('.')) {
-        return NextResponse.json({ ok: false, erro: 'Informe um e-mail válido.' }, { status: 400 })
+        return jsonErro(400, 'Informe um e-mail válido.')
       }
       const outro = await prisma.usuario.findUnique({ where: { email } })
       if (outro && outro.id !== id) {
-        return NextResponse.json({ ok: false, erro: 'Já existe um usuário com este e-mail.' }, { status: 409 })
+        return jsonErro(409, 'Já existe um usuário com este e-mail.')
       }
       data.email = email
     }
@@ -76,23 +77,17 @@ async function atualizar(request: Request, ctx: Ctx) {
     if (corpo.funcao !== undefined) {
       const funcao = String(corpo.funcao)
       if (!ehFuncaoValida(funcao)) {
-        return NextResponse.json({ ok: false, erro: 'Função inválida.' }, { status: 400 })
+        return jsonErro(400, 'Função inválida.')
       }
       if (alvo.id === gate.usuario.id && funcao !== 'ADMIN') {
-        return NextResponse.json(
-          { ok: false, erro: 'Você não pode remover o próprio perfil de administrador.' },
-          { status: 400 },
-        )
+        return jsonErro(400, 'Você não pode remover o próprio perfil de administrador.')
       }
       data.funcao = funcao
     }
 
     if (corpo.ativo !== undefined) {
       if (alvo.id === gate.usuario.id && corpo.ativo === false) {
-        return NextResponse.json(
-          { ok: false, erro: 'Você não pode desativar a própria conta.' },
-          { status: 400 },
-        )
+        return jsonErro(400, 'Você não pode desativar a própria conta.')
       }
       data.ativo = Boolean(corpo.ativo)
     }
@@ -100,7 +95,7 @@ async function atualizar(request: Request, ctx: Ctx) {
     if (corpo.senha !== undefined && String(corpo.senha).length > 0) {
       const senha = String(corpo.senha)
       if (senha.length < 6) {
-        return NextResponse.json({ ok: false, erro: 'A senha precisa ter ao menos 6 caracteres.' }, { status: 400 })
+        return jsonErro(400, 'A senha precisa ter ao menos 6 caracteres.')
       }
       data.senhaHash = await hashSenha(senha)
     }
@@ -109,7 +104,7 @@ async function atualizar(request: Request, ctx: Ctx) {
     return NextResponse.json({ ok: true, usuario: paraDto(atualizado) })
   } catch (error) {
     console.error('[usuarios PATCH]', error)
-    return NextResponse.json({ ok: false, erro: 'Falha ao atualizar usuário.' }, { status: 500 })
+    return jsonErro(500, 'Falha ao atualizar usuário.')
   }
 }
 
@@ -127,15 +122,12 @@ export async function DELETE(_request: Request, ctx: Ctx) {
 
   const { id } = await ctx.params
   if (id === gate.usuario.id) {
-    return NextResponse.json(
-      { ok: false, erro: 'Você não pode excluir a própria conta.' },
-      { status: 400 },
-    )
+    return jsonErro(400, 'Você não pode excluir a própria conta.')
   }
 
   const alvo = await prisma.usuario.findUnique({ where: { id } })
   if (!alvo) {
-    return NextResponse.json({ ok: false, erro: 'Usuário não encontrado.' }, { status: 404 })
+    return jsonErro(404, 'Usuário não encontrado.')
   }
 
   await prisma.usuario.delete({ where: { id } })

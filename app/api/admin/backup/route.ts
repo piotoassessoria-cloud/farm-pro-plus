@@ -6,6 +6,7 @@ import {
   MAX_BACKUPS,
   ultimoBackup,
 } from '@/lib/backup'
+import { jsonErro } from '@/lib/api-resposta'
 
 /** Lista backups locais e dispara backup diário se ainda não houver um hoje. */
 export async function GET() {
@@ -41,6 +42,6 @@ export async function POST() {
     })
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : 'Falha ao gerar backup.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

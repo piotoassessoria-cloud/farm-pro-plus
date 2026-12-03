@@ -21,7 +21,7 @@ import {
 
 export type BackupSqlite = {
   versao: 4
-  app: 'agronota-sqlite'
+  app: 'farmpro-sqlite' | 'agronota-sqlite'
   em: string
   produtores: ProdutorCadastro[]
   propriedades: PropriedadeCadastro[]
@@ -72,6 +72,17 @@ function asArr(valor: unknown): Array<Record<string, unknown>> {
 
 function jsonRow(row: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(row)) as Record<string, unknown>
+}
+
+/** Caminho único ou lista JSON de anexos do frete. */
+function caminhoArquivoBackup(valor: unknown): string | null {
+  if (valor == null || valor === '') return null
+  if (Array.isArray(valor)) {
+    const limpa = valor.map((p) => String(p || '').trim()).filter(Boolean)
+    return limpa.length ? JSON.stringify(limpa) : null
+  }
+  const texto = String(valor).trim()
+  return texto || null
 }
 
 export async function exportarBackupSqlite(): Promise<BackupSqlite> {
@@ -137,7 +148,7 @@ export async function exportarBackupSqlite(): Promise<BackupSqlite> {
 
   return {
     versao: 4,
-    app: 'agronota-sqlite',
+    app: 'farmpro-sqlite' as const,
     em: new Date().toISOString(),
     produtores,
     propriedades,
@@ -631,13 +642,11 @@ export async function restaurarBackupSqlite(backup: Partial<BackupSqlite> & Reco
             produto: String(item.produto || ''),
             nf: item.nf ? String(item.nf) : null,
             nfComplementar: item.nfComplementar ? String(item.nfComplementar) : null,
-            danfeArquivo: item.danfeArquivo ? String(item.danfeArquivo) : null,
-            comprovanteCfArquivo: item.comprovanteCfArquivo
-              ? String(item.comprovanteCfArquivo)
-              : null,
-            cteArquivo: item.cteArquivo ? String(item.cteArquivo) : null,
-            romaneioArquivo: item.romaneioArquivo ? String(item.romaneioArquivo) : null,
-            reciboArquivo: item.reciboArquivo ? String(item.reciboArquivo) : null,
+            danfeArquivo: caminhoArquivoBackup(item.danfeArquivo),
+            comprovanteCfArquivo: caminhoArquivoBackup(item.comprovanteCfArquivo),
+            cteArquivo: caminhoArquivoBackup(item.cteArquivo),
+            romaneioArquivo: caminhoArquivoBackup(item.romaneioArquivo),
+            reciboArquivo: caminhoArquivoBackup(item.reciboArquivo),
             qtdKg: Number(item.qtdKg) || 0,
             sacas: Number(item.sacas) || 0,
             valorSaca: Number(item.valorSaca) || 0,

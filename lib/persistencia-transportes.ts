@@ -1,9 +1,12 @@
 import { prisma } from '@/lib/db'
 import { idCentroPorCodigo } from '@/lib/centros-custo'
+import { ORIGEM, deletePorOrigem, upsertPorOrigem } from '@/lib/lancamentos-sync'
 import {
   dataCalendarioLocal,
   dataCalendarioOuAgora,
   fimDoDiaCalendario,
+  paraInputDate,
+  hojeInputDate,
 } from '@/lib/plantio'
 import {
   calcularAlertaPreventiva,
@@ -451,8 +454,8 @@ export async function upsertManutencao(dado: {
         typeof dado.data === 'string'
           ? dado.data.slice(0, 10)
           : dado.data instanceof Date
-            ? dado.data.toISOString().slice(0, 10)
-            : new Date().toISOString().slice(0, 10)
+            ? paraInputDate(dado.data) || hojeInputDate()
+            : hojeInputDate()
       const { garantirDocumentoComprovante } = await import('@/lib/documentos')
       const doc = await garantirDocumentoComprovante({
         caminhoOrigem: anexoPath,
@@ -612,9 +615,9 @@ function calcularSacasEFrete(
   return { sacas, freteTotal }
 }
 
-const ORIGEM_DESPESA_TRANSPORTE = 'DESPESA_TRANSPORTE'
-const ORIGEM_NFE_TRANSPORTE = 'NFE_RECEBIDA_TRANSPORTE'
-const ORIGEM_RECEITA_FRETE = 'RECEITA_FRETE'
+const ORIGEM_DESPESA_TRANSPORTE = ORIGEM.DESPESA_TRANSPORTE
+const ORIGEM_NFE_TRANSPORTE = ORIGEM.NFE_RECEBIDA_TRANSPORTE
+const ORIGEM_RECEITA_FRETE = ORIGEM.RECEITA_FRETE
 
 function irmaisLabel(qtd: number) {
   return `${qtd} item${qtd === 1 ? '' : 's'}`
@@ -632,23 +635,33 @@ async function resolverMotorista(
   db: DbClient,
   motoristaId?: string | null,
   motoristaNome?: string | null,
+  contaId?: string | null,
 ): Promise<{ motoristaId: string | null; motoristaNome: string | null }> {
+  const conta = String(contaId || '').trim() || undefined
   if (motoristaId) {
-    const m = await db.motorista.findUnique({ where: { id: String(motoristaId) } })
+    const m = await db.motorista.findFirst({
+      where: { id: String(motoristaId), ...(conta ? { contaId: conta } : {}) },
+    })
     if (m) return { motoristaId: m.id, motoristaNome: m.nome }
   }
   const nome = motoristaNome ? String(motoristaNome).trim() : ''
   if (!nome) return { motoristaId: null, motoristaNome: null }
-  const m = await db.motorista.findFirst({ where: { nome } })
+  const m = await db.motorista.findFirst({
+    where: { nome, ...(conta ? { contaId: conta } : {}) },
+  })
   return { motoristaId: m?.id || null, motoristaNome: nome }
 }
 
-async function limparEspelhosDespesa(db: DbClient, despesaId: string) {
+async function limparEspelhosDespesa(db: DbClient, despesaId: string, contaId?: string) {
   await db.abastecimento.deleteMany({ where: { despesaId } })
   await db.manutencaoVeiculo.deleteMany({ where: { despesaId } })
   await db.manutencaoPreventiva.deleteMany({ where: { despesaId } })
   await db.lancamentoFinanceiro.deleteMany({
-    where: { origemTipo: ORIGEM_DESPESA_TRANSPORTE, origemId: despesaId },
+    where: {
+      origemTipo: ORIGEM_DESPESA_TRANSPORTE,
+      origemId: despesaId,
+      ...(contaId ? { contaId } : {}),
+    },
   })
 }
 
@@ -675,10 +688,56 @@ export async function listarReceitasFrete(filtro?: {
   if (filtro?.veiculoPlaca) where.veiculoPlaca = placaNorm(filtro.veiculoPlaca)
   if (filtro?.motoristaNome) where.motoristaNome = { contains: filtro.motoristaNome.trim() }
   const rows = await prisma.viagemFrete.findMany({ where, orderBy: { data: 'desc' } })
-  return rows.map((r) => ({
-    ...r,
-    comprovanteCfArquivo: r.comprovanteCfArquivo || r.danfeArquivo || null,
-  }))
+  return rows.map((r) => {
+    const nf = parseListaArquivos(r.nfArquivo || r.danfeArquivo)
+    return {
+      ...r,
+      comprovantesArquivo: parseListaArquivos(r.comprovantesArquivo),
+      comprovanteCfArquivo: parseListaArquivos(r.comprovanteCfArquivo),
+      nfArquivo: nf,
+      cteArquivo: parseListaArquivos(r.cteArquivo),
+      mdfeArquivo: parseListaArquivos(r.mdfeArquivo),
+      romaneioArquivo: parseListaArquivos(r.romaneioArquivo),
+      reciboArquivo: parseListaArquivos(r.reciboArquivo),
+      danfeArquivo: nf[0] || r.danfeArquivo || null,
+    }
+  })
+}
+
+function parseListaArquivos(raw: string | null | undefined): string[] {
+  if (!raw?.trim()) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (Array.isArray(parsed)) {
+      return parsed.map((p) => String(p || '').trim()).filter(Boolean)
+    }
+  } catch {
+    /* caminho único legado */
+  }
+  const unico = String(raw).trim()
+  return unico ? [unico] : []
+}
+
+function parseListaArquivosFlex(valor: string | string[] | null | undefined): string[] {
+  if (valor == null) return []
+  if (Array.isArray(valor)) {
+    return valor.map((p) => String(p || '').trim()).filter(Boolean)
+  }
+  return parseListaArquivos(String(valor))
+}
+
+function serializarListaArquivos(lista: string[] | null | undefined): string {
+  const limpa = (lista || []).map((p) => String(p || '').trim()).filter(Boolean)
+  return JSON.stringify(limpa)
+}
+
+/** undefined = não alterar; null/"[]" = limpar; string|string[] = gravar JSON. */
+function serializarCampoArquivosOpcional(
+  valor: string | string[] | null | undefined,
+): string | null | undefined {
+  if (valor === undefined) return undefined
+  const lista = parseListaArquivosFlex(valor)
+  return lista.length ? serializarListaArquivos(lista) : null
 }
 
 export async function upsertReceitaFrete(dado: {
@@ -694,11 +753,14 @@ export async function upsertReceitaFrete(dado: {
   produto: string
   nf?: string | null
   nfComplementar?: string | null
-  danfeArquivo?: string | null
-  comprovanteCfArquivo?: string | null
-  cteArquivo?: string | null
-  romaneioArquivo?: string | null
-  reciboArquivo?: string | null
+  danfeArquivo?: string | string[] | null
+  comprovantesArquivo?: string[] | null
+  comprovanteCfArquivo?: string | string[] | null
+  nfArquivo?: string | string[] | null
+  cteArquivo?: string | string[] | null
+  mdfeArquivo?: string | string[] | null
+  romaneioArquivo?: string | string[] | null
+  reciboArquivo?: string | string[] | null
   qtdKg?: number
   sacas?: number | null
   valorSaca?: number
@@ -719,33 +781,24 @@ export async function upsertReceitaFrete(dado: {
   const qtdKg = Number(dado.qtdKg) || 0
   const valorSaca = Number(dado.valorSaca) || 0
   const { sacas, freteTotal } = calcularSacasEFrete(qtdKg, valorSaca, dado.sacas, dado.freteTotal)
-  const comprovanteCf =
-    dado.comprovanteCfArquivo === undefined
+  const comprovantesArquivo =
+    dado.comprovantesArquivo === undefined
       ? undefined
-      : dado.comprovanteCfArquivo
-        ? String(dado.comprovanteCfArquivo)
-        : null
-  const cteArquivo =
-    dado.cteArquivo === undefined ? undefined : dado.cteArquivo ? String(dado.cteArquivo) : null
-  const romaneioArquivo =
-    dado.romaneioArquivo === undefined
-      ? undefined
-      : dado.romaneioArquivo
-        ? String(dado.romaneioArquivo)
-        : null
-  const reciboArquivo =
-    dado.reciboArquivo === undefined
-      ? undefined
-      : dado.reciboArquivo
-        ? String(dado.reciboArquivo)
-        : null
+      : serializarListaArquivos(dado.comprovantesArquivo)
+  const comprovanteCf = serializarCampoArquivosOpcional(dado.comprovanteCfArquivo)
+  const nfArquivo = serializarCampoArquivosOpcional(dado.nfArquivo)
+  const cteArquivo = serializarCampoArquivosOpcional(dado.cteArquivo)
+  const mdfeArquivo = serializarCampoArquivosOpcional(dado.mdfeArquivo)
+  const romaneioArquivo = serializarCampoArquivosOpcional(dado.romaneioArquivo)
+  const reciboArquivo = serializarCampoArquivosOpcional(dado.reciboArquivo)
   const danfeArquivo =
     dado.danfeArquivo !== undefined
-      ? dado.danfeArquivo
-        ? String(dado.danfeArquivo)
-        : null
-      : comprovanteCf !== undefined
-        ? comprovanteCf
+      ? (() => {
+          const lista = parseListaArquivosFlex(dado.danfeArquivo)
+          return lista[0] || null
+        })()
+      : nfArquivo !== undefined
+        ? parseListaArquivos(nfArquivo)[0] || null
         : undefined
 
   return prisma.$transaction(async (tx) => {
@@ -757,7 +810,7 @@ export async function upsertReceitaFrete(dado: {
       if (!existente) throw new Error('Frete não encontrado nesta conta.')
     }
 
-    const motorista = await resolverMotorista(tx, dado.motoristaId, dado.motoristaNome)
+    const motorista = await resolverMotorista(tx, dado.motoristaId, dado.motoristaNome, contaId)
     if (!motorista.motoristaNome) throw new Error('Informe o motorista.')
     const tipoOperacao =
       String(dado.tipoOperacao || 'COMERCIAL').toUpperCase() === 'PROPRIO_FAZENDA'
@@ -809,8 +862,11 @@ export async function upsertReceitaFrete(dado: {
       nf: dado.nf ? String(dado.nf) : null,
       nfComplementar: dado.nfComplementar ? String(dado.nfComplementar) : null,
       ...(danfeArquivo !== undefined ? { danfeArquivo } : {}),
+      ...(comprovantesArquivo !== undefined ? { comprovantesArquivo } : {}),
       ...(comprovanteCf !== undefined ? { comprovanteCfArquivo: comprovanteCf } : {}),
+      ...(nfArquivo !== undefined ? { nfArquivo } : {}),
       ...(cteArquivo !== undefined ? { cteArquivo } : {}),
+      ...(mdfeArquivo !== undefined ? { mdfeArquivo } : {}),
       ...(romaneioArquivo !== undefined ? { romaneioArquivo } : {}),
       ...(reciboArquivo !== undefined ? { reciboArquivo } : {}),
       qtdKg,
@@ -836,35 +892,26 @@ export async function upsertReceitaFrete(dado: {
     const geraReceber =
       !proprioFazenda && data.fechado && freteTotal > 0 && data.status !== 'CANCELADA'
     if (geraReceber) {
-      await tx.lancamentoFinanceiro.upsert({
-        where: {
-          origemTipo_origemId: { origemTipo: ORIGEM_RECEITA_FRETE, origemId: id },
-        },
-        create: {
-          id: idNovo(),
+      await upsertPorOrigem(
+        {
+          contaId,
+          origemTipo: ORIGEM_RECEITA_FRETE,
+          origemId: id,
           descricao: `Frete ${data.codigoViagem} — ${data.veiculoPlaca}`,
           tipo: 'RECEBER',
           categoria: 'FRETE',
           valor: freteTotal,
           dataVencimento: data.data,
           status: 'PENDENTE',
-          origemTipo: ORIGEM_RECEITA_FRETE,
-          origemId: id,
-          contaId,
+          dataPagamento: null,
         },
-        update: {
-          descricao: `Frete ${data.codigoViagem} — ${data.veiculoPlaca}`,
-          valor: freteTotal,
-          dataVencimento: data.data,
-          tipo: 'RECEBER',
-          categoria: 'FRETE',
-          contaId,
-        },
-      })
+        tx,
+      )
     } else {
-      await tx.lancamentoFinanceiro.deleteMany({
-        where: { origemTipo: ORIGEM_RECEITA_FRETE, origemId: id },
-      })
+      await deletePorOrigem(
+        { contaId, origemTipo: ORIGEM_RECEITA_FRETE, origemId: id },
+        tx,
+      )
     }
     return item
   }).then(async (item) => {
@@ -894,11 +941,19 @@ export async function excluirReceitaFrete(id: string, contaId?: string) {
   )
   return prisma.$transaction(async (tx) => {
     const where = contaId ? { id, contaId } : { id }
-    const existente = await tx.viagemFrete.findFirst({ where, select: { id: true } })
-    if (!existente) throw new Error('Frete não encontrado nesta conta.')
-    await tx.lancamentoFinanceiro.deleteMany({
-      where: { origemTipo: ORIGEM_RECEITA_FRETE, origemId: id },
+    const existente = await tx.viagemFrete.findFirst({
+      where,
+      select: { id: true, contaId: true },
     })
+    if (!existente) throw new Error('Frete não encontrado nesta conta.')
+    const conta = contaId || existente.contaId
+    if (conta) {
+      await deletePorOrigem({ contaId: conta, origemTipo: ORIGEM_RECEITA_FRETE, origemId: id }, tx)
+    } else {
+      await tx.lancamentoFinanceiro.deleteMany({
+        where: { origemTipo: ORIGEM_RECEITA_FRETE, origemId: id },
+      })
+    }
     const deleted = await tx.viagemFrete.delete({ where: { id } })
     return deleted
   }).then(async (deleted) => {
@@ -1025,8 +1080,8 @@ export async function upsertDespesaTransporte(dado: {
     typeof dado.data === 'string'
       ? dado.data.slice(0, 10)
       : dado.data instanceof Date
-        ? dado.data.toISOString().slice(0, 10)
-        : new Date().toISOString().slice(0, 10)
+        ? paraInputDate(dado.data) || hojeInputDate()
+        : hojeInputDate()
   const contaIdAnexo = dado.contaId || 'default'
   const centroCustoFrotaId = await idCentroPorCodigo(contaIdAnexo, 'FROTA')
   const ratearParaFazenda = Boolean(dado.ratearParaFazenda)
@@ -1096,7 +1151,7 @@ export async function upsertDespesaTransporte(dado: {
 
   return prisma.$transaction(async (tx) => {
     const contaId = dado.contaId || 'default'
-    const motorista = await resolverMotorista(tx, dado.motoristaId, dado.motoristaNome)
+    const motorista = await resolverMotorista(tx, dado.motoristaId, dado.motoristaNome, contaId)
     const data = {
       data: dataOuAgora(dado.data),
       detalheDespesa: detalhe,
@@ -1236,40 +1291,27 @@ export async function upsertDespesaTransporte(dado: {
         ? `Abastecimento ${placa} — ${tipoCombustivel}`
         : `Custo frota ${placa} — ${detalhe}`
       const descFin = (ratearParaFazenda ? `${descBase} · rateio fazenda` : descBase).slice(0, 180)
-      await tx.lancamentoFinanceiro.upsert({
-        where: {
-          origemTipo_origemId: { origemTipo: ORIGEM_DESPESA_TRANSPORTE, origemId: id },
-        },
-        create: {
-          id: idNovo(),
-          descricao: descFin,
-          tipo: 'PAGAR',
-          categoria: catFin,
-          valor,
-          dataVencimento: data.data,
-          dataPagamento: statusFin === 'PAGO' ? data.data : null,
-          status: statusFin,
+      await upsertPorOrigem(
+        {
+          contaId,
           origemTipo: ORIGEM_DESPESA_TRANSPORTE,
           origemId: id,
-          centroCustoId: centroCustoFinanceiroId,
-          contaId,
-        },
-        update: {
           descricao: descFin,
+          tipo: 'PAGAR',
+          categoria: catFin,
           valor,
           dataVencimento: data.data,
-          categoria: catFin,
-          tipo: 'PAGAR',
-          status: statusFin,
           dataPagamento: statusFin === 'PAGO' ? data.data : null,
+          status: statusFin,
           centroCustoId: centroCustoFinanceiroId,
-          contaId,
         },
-      })
+        tx,
+      )
     } else {
-      await tx.lancamentoFinanceiro.deleteMany({
-        where: { origemTipo: ORIGEM_DESPESA_TRANSPORTE, origemId: id },
-      })
+      await deletePorOrigem(
+        { contaId, origemTipo: ORIGEM_DESPESA_TRANSPORTE, origemId: id },
+        tx,
+      )
     }
 
     // Custo vindo de NF-e: um título único = soma das linhas (Pago se todas pagas)
@@ -1286,39 +1328,22 @@ export async function upsertDespesaTransporte(dado: {
           ? `NF-e frota (${placa}) · ${irmaisLabel(irmas.length)}`
           : `Custo frota NF (${placa}) · ${irmaisLabel(irmas.length)}`
       if (totalNfe > 0) {
-        await tx.lancamentoFinanceiro.upsert({
-          where: {
-            origemTipo_origemId: {
-              origemTipo: ORIGEM_NFE_TRANSPORTE,
-              origemId: data.notaFiscalId,
-            },
-          },
-          create: {
-            id: idNovo(),
-            descricao: descNfe,
-            tipo: 'PAGAR',
-            categoria: 'CUSTO_FROTA',
-            valor: totalNfe,
-            dataVencimento: data.data,
-            dataPagamento: statusFin === 'PAGO' ? data.data : null,
-            status: statusFin,
+        await upsertPorOrigem(
+          {
+            contaId,
             origemTipo: ORIGEM_NFE_TRANSPORTE,
             origemId: data.notaFiscalId,
-            centroCustoId: centroCustoFrotaId,
-            contaId,
-          },
-          update: {
             descricao: descNfe,
-            valor: totalNfe,
-            categoria: 'CUSTO_FROTA',
             tipo: 'PAGAR',
-            status: statusFin,
-            dataPagamento: statusFin === 'PAGO' ? data.data : null,
+            categoria: 'CUSTO_FROTA',
+            valor: totalNfe,
             dataVencimento: data.data,
+            dataPagamento: statusFin === 'PAGO' ? data.data : null,
+            status: statusFin,
             centroCustoId: centroCustoFrotaId,
-            contaId,
           },
-        })
+          tx,
+        )
       }
     }
 
@@ -1392,9 +1417,12 @@ export async function excluirDespesaTransporte(id: string, contaId?: string) {
   } = await import('@/lib/rh-folha-motorista')
   return prisma.$transaction(async (tx) => {
     const where = contaId ? { id, contaId } : { id }
-    const existente = await tx.despesaTransporte.findFirst({ where, select: { id: true } })
+    const existente = await tx.despesaTransporte.findFirst({
+      where,
+      select: { id: true, contaId: true },
+    })
     if (!existente) throw new Error('Despesa não encontrada nesta conta.')
-    await limparEspelhosDespesa(tx, id)
+    await limparEspelhosDespesa(tx, id, contaId || existente.contaId)
     return tx.despesaTransporte.delete({ where: { id } })
   }).then(async (deleted) => {
     await cancelarItemFolhaPorOrigem(ORIGEM_VALE_MOTORISTA, id)
@@ -1631,7 +1659,7 @@ export async function upsertDocumentoFrota(dado: {
 }) {
   const id = dado.id || idNovo()
   const contaId = dado.contaId || 'default'
-  const motorista = await resolverMotorista(prisma, dado.motoristaId, dado.motoristaNome)
+  const motorista = await resolverMotorista(prisma, dado.motoristaId, dado.motoristaNome, contaId)
   if (!motorista.motoristaNome) throw new Error('Informe o motorista.')
   const { serializarAetsEstaduais, parseAetsEstaduais } = await import('@/lib/conjunto-aet')
   const aets =

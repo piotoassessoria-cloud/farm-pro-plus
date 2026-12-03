@@ -1,8 +1,11 @@
+import { ACERVO_CFOPS } from '@/lib/acervo-agricola'
 import { gerarDanfePdf, type DanfeDados, type DanfeParte } from '@/lib/danfe-pdf'
 import { carregarFunrural, textoFunrural } from '@/lib/funrural'
 import { ieDaNota } from '@/lib/ie-emitente'
 import { completarTransporte } from '@/lib/nfe/transporte'
 import { calcularIcms } from '@/lib/nfe/icms'
+import { valoresComerciais } from '@/lib/nfe/valores-comerciais'
+import { descricaoComSerieParaDanfe } from '@/lib/nfe/inf-ad-prod'
 import { danfeDeXmlNfe } from '@/lib/nfe/xml-nfe-leitura'
 import { carregarNaturezasApi, naturezasEmCache } from '@/lib/naturezas'
 import {
@@ -44,7 +47,6 @@ export async function dadosDanfe(nota: NotaFiscalEmitida): Promise<DanfeDados> {
   const produtor = produtores.find((item) => item.id === nota.produtorId)
   const propriedade = propriedades.find((item) => item.id === nota.propriedadeId)
   const cliente = clientes.find((item) => item.id === nota.clienteId)
-  const natureza = listaNaturezas.find((item) => item.cfop === nota.naturezaId || item.id === nota.naturezaId)
   const emitente = parteProdutor(produtor, propriedade, nota)
   const destinatario = parteCliente(cliente)
   const transporte = completarTransporte({
@@ -67,7 +69,10 @@ export async function dadosDanfe(nota: NotaFiscalEmitida): Promise<DanfeDados> {
     chave: nota.chaveAcesso,
     dataEmissao: new Date(nota.dataEmissao),
     tipo: nota.tipo === 'entrada' ? 'entrada' : 'saida',
-    natureza: nota.finalidade === 'complementar' ? 'Nota Complementar' : (natureza?.descricao || nota.naturezaId),
+    natureza:
+      nota.finalidade === 'complementar'
+        ? 'Nota Complementar'
+        : rotuloNaturezaOperacao(nota.naturezaId, listaNaturezas),
     emitente,
     destinatario: {
       ...destinatario,
@@ -75,20 +80,23 @@ export async function dadosDanfe(nota: NotaFiscalEmitida): Promise<DanfeDados> {
         ? 'NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL'
         : destinatario.nome,
     },
-    produtos: linhas.map((item) => ({
-      codigo: item.codigo,
-      descricao: item.descricao,
-      ncm: item.ncm,
-      cst: item.cst,
-      cfop: item.cfop,
-      unidade: item.unidade,
-      quantidade: item.quantidade,
-      valorUnitario: item.valorUnitario,
-      valorTotal: item.valorTotal,
-      baseIcms: item.baseIcms,
-      valorIcms: item.valorIcms,
-      aliquotaIcms: item.aliquotaIcms,
-    })),
+    produtos: linhas.map((item, index) => {
+      const origem = nota.produtos[index]
+      return {
+        codigo: item.codigo,
+        descricao: descricaoDanfeDoItem(item.descricao, origem),
+        ncm: item.ncm,
+        cst: item.cst,
+        cfop: item.cfop,
+        unidade: item.unidade,
+        quantidade: item.quantidade,
+        valorUnitario: item.valorUnitario,
+        valorTotal: item.valorTotal,
+        baseIcms: item.baseIcms,
+        valorIcms: item.valorIcms,
+        aliquotaIcms: item.aliquotaIcms,
+      }
+    }),
     desconto: nota.desconto,
     totalProdutos: nota.subtotal,
     totalNota: nota.total,
@@ -145,9 +153,33 @@ export async function pdfDaNota(nota: NotaFiscalEmitida): Promise<File> {
   const xml = nota.xmlAutorizado?.trim()
   if (xml) {
     const dados = danfeDeXmlNfe(xml)
-    if (dados) return pdfDeDados(dados, nome)
+    if (dados) return pdfDeDados(enriquecerDescricoesDoCadastro(dados, nota), nome)
   }
   return pdfDeDados(await dadosDanfe(nota), nome)
+}
+
+function descricaoDanfeDoItem(
+  descricaoBase: string,
+  origem?: NotaFiscalEmitida['produtos'][number],
+) {
+  if (!origem?.incluirDescricao) return String(descricaoBase || '').trim()
+  return descricaoComSerieParaDanfe(descricaoBase, origem.numeroSerie, origem.descricaoAdicional)
+}
+
+/** XML autorizado traz só xProd; reaplica série/cor/ano salvos no item da nota. */
+function enriquecerDescricoesDoCadastro(dados: DanfeDados, nota: NotaFiscalEmitida): DanfeDados {
+  return {
+    ...dados,
+    produtos: dados.produtos.map((item, index) => {
+      const origem = nota.produtos[index]
+      if (!origem?.incluirDescricao) return item
+      const base = String(item.descricao || origem.descricao || '').split(' — ')[0].trim() || item.descricao
+      return {
+        ...item,
+        descricao: descricaoDanfeDoItem(base || origem.descricao, origem),
+      }
+    }),
+  }
 }
 
 function parteProdutor(produtor: ProdutorCadastro | undefined, propriedade: PropriedadeCadastro | undefined, nota: NotaFiscalEmitida): DanfeParte {
@@ -183,10 +215,12 @@ function parteCliente(cliente: ClienteCadastro | undefined): DanfeParte {
 }
 
 function impostosDaNota(nota: NotaFiscalEmitida) {
-  const bruto = nota.produtos.reduce((acc, item) => acc + Math.round(item.quantidade * item.valorUnitario * 100), 0)
+  const comerciais = nota.produtos.map((item) => valoresComerciais(item.quantidade, item.valorUnitario))
+  const bruto = comerciais.reduce((acc, item) => acc + item.totalCentavos, 0)
   const desconto = Math.min(Math.round((nota.desconto || 0) * 100), bruto)
   return nota.produtos.map((item, index) => {
-    const totalCentavos = Math.round(item.quantidade * item.valorUnitario * 100)
+    const comercial = comerciais[index]!
+    const totalCentavos = comercial.totalCentavos
     const vazio = { baseIcms: 0, valorIcms: 0, aliquotaIcms: 0 }
     try {
       const icms = calcularIcms({
@@ -210,9 +244,9 @@ function impostosDaNota(nota: NotaFiscalEmitida) {
         cst: item.cst?.includes('/') ? item.cst : `0/${item.cst || '41'}`,
         cfop: item.cfop || nota.naturezaId,
         unidade: item.unidade,
-        quantidade: item.quantidade,
-        valorUnitario: item.valorUnitario,
-        valorTotal: item.quantidade * item.valorUnitario,
+        quantidade: comercial.quantidade,
+        valorUnitario: comercial.valorUnitario,
+        valorTotal: comercial.total,
         baseIcms: icms.baseCentavos / 100,
         valorIcms: icms.icmsCentavos / 100,
         aliquotaIcms: icms.aliquota || item.aliquotaIcms || 0,
@@ -225,13 +259,29 @@ function impostosDaNota(nota: NotaFiscalEmitida) {
         cst: item.cst?.includes('/') ? item.cst : `0/${item.cst || '41'}`,
         cfop: item.cfop || nota.naturezaId,
         unidade: item.unidade,
-        quantidade: item.quantidade,
-        valorUnitario: item.valorUnitario,
-        valorTotal: item.quantidade * item.valorUnitario,
+        quantidade: comercial.quantidade,
+        valorUnitario: comercial.valorUnitario,
+        valorTotal: comercial.total,
         ...vazio,
       }
     }
   })
+}
+
+/** Resolve texto de Natureza da Operação (DANFE/natOp) a partir do CFOP. */
+function rotuloNaturezaOperacao(
+  naturezaId: string,
+  lista: Array<{ id?: string; cfop?: string; descricao?: string }>,
+) {
+  const codigo = String(naturezaId || '').replace(/\D/g, '').slice(0, 4)
+  const doAcervo = ACERVO_CFOPS.find((item) => item.codigo === codigo || item.codigo === naturezaId)
+  if (doAcervo?.descricao) return doAcervo.descricao
+  const daLista = lista.find(
+    (item) => item.cfop === naturezaId || item.cfop === codigo || item.id === naturezaId,
+  )
+  const desc = String(daLista?.descricao || '').trim()
+  if (desc && desc !== codigo && desc !== naturezaId) return desc
+  return desc || naturezaId
 }
 
 function formatarProtocolo(iso?: string): string {

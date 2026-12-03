@@ -1,10 +1,12 @@
 import { exigirSessao } from '@/lib/auth'
 import { metricasFinanceiro } from '@/lib/persistencia-modulos'
 import { prisma } from '@/lib/db'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function POST() {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
+
   try {
     const { sincronizarCustosFrotaNoFinanceiro } = await import('@/lib/persistencia-transportes')
     const resultado = await sincronizarCustosFrotaNoFinanceiro(gate.contaId)
@@ -22,6 +24,6 @@ export async function POST() {
     })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao sincronizar.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

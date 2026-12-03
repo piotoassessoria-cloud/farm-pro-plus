@@ -13,10 +13,12 @@ datasource db {
 
 /// Ambiente isolado (fazenda / produtor). Dados de negócio ficam por contaId.
 model Conta {
-  id        String   @id @default(uuid())
-  nome      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(uuid())
+  nome         String
+  /// Chave Google AI Studio (Gemini). Opcional — fallback: GEMINI_API_KEY no .env.
+  geminiApiKey String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 /// Utilizador do sistema (login centralizado no SQLite).
@@ -217,6 +219,63 @@ model NotaFiscal {
   @@index([statusProcessamento])
   @@index([origemNota])
   @@index([contaId])
+}
+
+/// CT-e (modelo 57) importados — emitidos pela conta ou tomados contra o produtor.
+model CteDocumento {
+  id                   String   @id @default(uuid())
+  /// Sempre "57" (CT-e). Mantido para filtro unificado com NF-e "55".
+  modelo               String   @default("57")
+  chaveAcesso          String
+  numero               Int      @default(0)
+  serie                Int      @default(0)
+  dataEmissao          DateTime
+  naturezaOperacao     String   @default("")
+  cfop                 String   @default("")
+  valorPrestacao       Float    @default(0)
+  valorReceber         Float    @default(0)
+  ufInicio             String   @default("")
+  ufFim                String   @default("")
+  municipioInicio      String   @default("")
+  municipioFim         String   @default("")
+  emitenteCnpjCpf      String   @default("")
+  emitenteNome         String   @default("")
+  tomadorCnpjCpf       String   @default("")
+  tomadorNome          String   @default("")
+  placaVeiculo         String   @default("")
+  motoristaCpf         String   @default("")
+  motoristaNome        String   @default("")
+  /// JSON string[] das chaves NF-e em <infDoc><infNFe>
+  chavesNfeVinculadas  String   @default("[]")
+  xmlOriginal          String   @default("")
+  /// COM_XML | SEM_XML_TERCEIRO (SEFAZ bloqueou / registro manual / DACTE)
+  statusXml            String   @default("COM_XML")
+  protocolo            String   @default("")
+  dhAutorizacao        String   @default("")
+  /// EMITIDA (receita transporte) | RECEBIDA_CONTRA (frete tomado)
+  origem               String   @default("RECEBIDA_CONTRA")
+  status               String   @default("AUTORIZADA")
+  /// PENDENTE | EM_REVISAO | PROCESSADA_FAZENDA | PROCESSADA_TRANSPORTE | IGNORADA_PESSOAL
+  statusProcessamento  String   @default("PENDENTE")
+  centroCustoFazendaId String?
+  safraId              String?
+  viagemFreteId        String?
+  despesaId            String?
+  /// Observação operacional (ex.: XML indisponível na SEFAZ / origem DACTE)
+  observacao           String   @default("")
+  contaId              String   @default("default")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([contaId, chaveAcesso])
+  @@index([contaId])
+  @@index([origem])
+  @@index([dataEmissao])
+  @@index([emitenteCnpjCpf])
+  @@index([tomadorCnpjCpf])
+  @@index([placaVeiculo])
+  @@index([statusProcessamento])
+  @@index([statusXml])
 }
 
 /// NF-e emitidas contra o produtor (DistDFe / SEFAZ) — isoladas por conta.
@@ -426,9 +485,9 @@ model LancamentoFinanceiro {
 
   @@index([contaId])
   @@index([centroCustoId])
-
-  @@unique([origemTipo, origemId])
   @@index([origemTipo, origemId])
+  /// Idempotência multi-conta: mesma origem pode existir em contas distintas.
+  @@unique([contaId, origemTipo, origemId])
 }
 
 // ==========================================
@@ -832,9 +891,13 @@ model ViagemFrete {
   produto        String
   nf             String?
   nfComplementar String?
-  danfeArquivo   String? // Caminho legado (DANFE/PDF)
-  comprovanteCfArquivo String? // Comprovante de frete (CF)
+  danfeArquivo   String? // Legado / NF (DANFE PDF)
+  /// JSON string[] — um ou mais comprovantes genéricos (separado do CF)
+  comprovantesArquivo String? @default("[]")
+  comprovanteCfArquivo String? // CF (comprovante de frete) — separado
+  nfArquivo      String? // NF-e / DANFE
   cteArquivo     String? // CT-e
+  mdfeArquivo    String? // MDF-e
   romaneioArquivo String? // Romaneio
   reciboArquivo  String? // Recibo
   qtdKg          Float    @default(0)

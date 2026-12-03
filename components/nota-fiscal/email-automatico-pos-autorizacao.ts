@@ -1,3 +1,4 @@
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { carregarContador, smtpPronto } from '@/lib/contador'
 import {
   CAD_CLIENTES_KEY,
@@ -59,10 +60,13 @@ export async function dispararEmailAutomaticoPosAutorizacao(
     })
     const json = (await resposta.json().catch(() => null)) as { ok?: boolean; erro?: string; destinatarios?: string[] } | null
     if (!resposta.ok || !json?.ok) {
-      return { enviado: false, aviso: json?.erro || 'Falha no e-mail automático.' }
+      const aviso =
+        mensagemDePayload(json) ||
+        (await mensagemErroResposta(resposta, 'Falha no e-mail automático.'))
+      return { enviado: false, aviso }
     }
     return { enviado: true, destino: json.destinatarios }
-  } catch {
-    return { enviado: false, aviso: 'Falha de rede no e-mail automático.' }
+  } catch (erro) {
+    return { enviado: false, aviso: mensagemErroCatch(erro, 'Não foi possível enviar o e-mail automático.') }
   }
 }

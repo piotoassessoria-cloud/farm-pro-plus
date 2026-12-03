@@ -15,7 +15,9 @@ import {
   Toast,
 } from '@/components/cadastro-ui'
 
+import { InputDataBR } from '@/components/padrao'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 import { formatDataBr, formatNumeroBr, numeroBr, paraInputDate } from '@/lib/plantio'
 import { lerMdfeExtras, patchMdfeJson } from '@/lib/mdfe-frota'
 import {
@@ -80,7 +82,8 @@ export default function TransportesVeiculosPage() {
         fetch('/api/transportes/motoristas', { cache: 'no-store' }),
         fetch('/api/transportes/documentos', { cache: 'no-store' }),
       ])
-      if (!resV.ok || !resM.ok) throw new Error('Não foi possível carregar a frota.')
+      if (!resV.ok) throw new Error(await mensagemErroResposta(resV, 'Não foi possível carregar a frota.'))
+      if (!resM.ok) throw new Error(await mensagemErroResposta(resM, 'Não foi possível carregar a frota.'))
       const dadoV = (await resV.json()) as { veiculos: VeiculoDto[] }
       const dadoM = (await resM.json()) as { motoristas: MotoristaDto[] }
       setVeiculos(dadoV.veiculos || [])
@@ -212,7 +215,11 @@ export default function TransportesVeiculosPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar o veículo.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar o veículo.')),
+        )
+      }
       setModalVeiculo(false)
       avisar(editandoVeiculo ? 'Veículo atualizado.' : 'Veículo cadastrado.')
       await carregar()
@@ -249,7 +256,11 @@ export default function TransportesVeiculosPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar o motorista.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar o motorista.')),
+        )
+      }
       setModalMotorista(false)
       avisar(editandoMotorista ? 'Motorista atualizado.' : 'Motorista cadastrado.')
       await carregar()
@@ -265,7 +276,9 @@ export default function TransportesVeiculosPage() {
     try {
       const res = await fetch(`/api/transportes/veiculos?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')))
+      }
       avisar('Veículo excluído.')
       await carregar()
     } catch (error) {
@@ -278,7 +291,9 @@ export default function TransportesVeiculosPage() {
     try {
       const res = await fetch(`/api/transportes/motoristas?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')))
+      }
       avisar('Motorista excluído.')
       await carregar()
     } catch (error) {
@@ -509,11 +524,10 @@ export default function TransportesVeiculosPage() {
             </div>
             <label className="block">
               <span className="text-sm font-semibold">Vencimento CNH</span>
-              <input
-                type="date"
+              <InputDataBR
                 value={formMotorista.vencimentoCnh}
-                onChange={(event) => setFormMotorista((a) => ({ ...a, vencimentoCnh: event.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                onChange={(vencimentoCnh) => setFormMotorista((a) => ({ ...a, vencimentoCnh }))}
+                className="mt-1.5"
               />
             </label>
             <Field label="Telefone" value={formMotorista.telefone} onChange={(telefone) => setFormMotorista((a) => ({ ...a, telefone }))} />

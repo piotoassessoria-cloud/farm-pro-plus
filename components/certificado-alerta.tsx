@@ -36,11 +36,11 @@ function useStatusCertificados() {
     function onConta() {
       void carregar()
     }
-    window.addEventListener('agronota:conta-ativa', onConta)
-    window.addEventListener('agronota:notas-atualizadas', onConta)
+    window.addEventListener('farmpro:conta-ativa', onConta)
+    window.addEventListener('farmpro:notas-atualizadas', onConta)
     return () => {
-      window.removeEventListener('agronota:conta-ativa', onConta)
-      window.removeEventListener('agronota:notas-atualizadas', onConta)
+      window.removeEventListener('farmpro:conta-ativa', onConta)
+      window.removeEventListener('farmpro:notas-atualizadas', onConta)
     }
   }, [carregar])
 

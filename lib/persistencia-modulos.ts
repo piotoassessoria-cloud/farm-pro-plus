@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db'
 import { idCentroPorCodigo } from '@/lib/centros-custo'
+import { ORIGEM, deletePorOrigem, upsertPorOrigem } from '@/lib/lancamentos-sync'
 import { dataCalendarioLocal, dataCalendarioOuAgora } from '@/lib/plantio'
-import { ORIGEM_APONTAMENTO_RH } from '@/lib/rh'
 
 function idNovo() {
   return crypto.randomUUID()
@@ -379,7 +379,14 @@ export async function upsertLancamento(dado: {
   })
 }
 
-export async function excluirLancamento(id: string) {
+export async function excluirLancamento(id: string, contaId: string) {
+  const conta = String(contaId || '').trim()
+  if (!conta) throw new Error('contaId obrigatório.')
+  const existente = await prisma.lancamentoFinanceiro.findFirst({
+    where: { id, contaId: conta },
+    select: { id: true },
+  })
+  if (!existente) throw new Error('Lançamento não encontrado nesta conta.')
   await prisma.lancamentoFinanceiro.delete({ where: { id } })
 }
 
@@ -556,20 +563,28 @@ export async function upsertFuncionario(dado: {
 
 export async function excluirFuncionario(id: string, contaId?: string) {
   const where = contaId ? { id, contaId } : { id }
-  const existente = await prisma.funcionario.findFirst({ where, select: { id: true } })
+  const existente = await prisma.funcionario.findFirst({
+    where,
+    select: { id: true, contaId: true },
+  })
   if (!existente) throw new Error('Funcionário não encontrado nesta conta.')
+  const conta = contaId || existente.contaId || 'default'
   const apontamentos = await prisma.apontamentoDiaria.findMany({
     where: { funcionarioId: id },
     select: { id: true },
   })
   return prisma.$transaction(async (tx) => {
     if (apontamentos.length) {
-      await tx.lancamentoFinanceiro.deleteMany({
-        where: {
-          origemTipo: ORIGEM_APONTAMENTO_RH,
-          origemId: { in: apontamentos.map((a) => a.id) },
-        },
-      })
+      for (const a of apontamentos) {
+        await deletePorOrigem(
+          {
+            contaId: conta,
+            origemTipo: ORIGEM.APONTAMENTO_RH,
+            origemId: a.id,
+          },
+          tx,
+        )
+      }
     }
     return tx.funcionario.delete({ where: { id } })
   })
@@ -585,6 +600,7 @@ export async function listarApontamentos(contaId?: string) {
 
 export async function upsertApontamento(dado: {
   id?: string
+  contaId?: string
   funcionarioId: string
   data: string | Date
   descricaoTarefa: string
@@ -596,15 +612,24 @@ export async function upsertApontamento(dado: {
   if (!dado.funcionarioId) throw new Error('Selecione o funcionário.')
   const descricaoTarefa = String(dado.descricaoTarefa || '').trim()
   if (!descricaoTarefa) throw new Error('Informe a tarefa / descrição.')
-  const valorPago = Number(dado.valorPago) || 0
-  if (valorPago <= 0) throw new Error('Informe o valor da diária / pagamento.')
+  const valorPago = Number(dado.valorPago)
+  if (!Number.isFinite(valorPago) || valorPago <= 0) {
+    throw new Error('Informe o valor da diária / pagamento.')
+  }
   const statusPagamento = dado.statusPagamento === 'PAGO' ? 'PAGO' : 'PENDENTE'
   const id = dado.id || idNovo()
   const dataApont = dataCalendarioOuAgora(dado.data)
 
-  const funcionario = await prisma.funcionario.findUnique({ where: { id: dado.funcionarioId } })
-  if (!funcionario) throw new Error('Funcionário não encontrado.')
-  const contaId = funcionario.contaId || 'default'
+  const contaEsperada = String(dado.contaId || '').trim()
+  const funcionario = await prisma.funcionario.findFirst({
+    where: {
+      id: dado.funcionarioId,
+      ...(contaEsperada ? { contaId: contaEsperada } : {}),
+    },
+  })
+  if (!funcionario) throw new Error('Funcionário não encontrado nesta conta.')
+  const contaId = funcionario.contaId || contaEsperada
+  if (!contaId) throw new Error('contaId obrigatório para apontamento.')
   const centroPadrao =
     funcionario.cargo === 'MOTORISTA'
       ? await idCentroPorCodigo(contaId, 'FROTA')
@@ -639,36 +664,22 @@ export async function upsertApontamento(dado: {
     })
 
     const descricaoFin = `RH — ${funcionario.nome}: ${descricaoTarefa}`
-    await tx.lancamentoFinanceiro.upsert({
-      where: {
-        origemTipo_origemId: { origemTipo: ORIGEM_APONTAMENTO_RH, origemId: id },
-      },
-      create: {
-        id: idNovo(),
-        descricao: descricaoFin,
-        tipo: 'PAGAR',
-        categoria: 'MAO_DE_OBRA',
-        valor: valorPago,
-        dataVencimento: dataApont,
-        dataPagamento: statusPagamento === 'PAGO' ? dataApont : null,
-        status: statusPagamento === 'PAGO' ? 'PAGO' : 'PENDENTE',
-        origemTipo: ORIGEM_APONTAMENTO_RH,
+    await upsertPorOrigem(
+      {
+        contaId,
+        origemTipo: ORIGEM.APONTAMENTO_RH,
         origemId: id,
-        centroCustoId,
-        contaId,
-      },
-      update: {
         descricao: descricaoFin,
+        tipo: 'PAGAR',
+        categoria: 'MAO_DE_OBRA',
         valor: valorPago,
         dataVencimento: dataApont,
         dataPagamento: statusPagamento === 'PAGO' ? dataApont : null,
         status: statusPagamento === 'PAGO' ? 'PAGO' : 'PENDENTE',
-        categoria: 'MAO_DE_OBRA',
-        tipo: 'PAGAR',
         centroCustoId,
-        contaId,
       },
-    })
+      tx,
+    )
 
     return item
   })
@@ -678,12 +689,14 @@ export async function excluirApontamento(id: string, contaId?: string) {
   return prisma.$transaction(async (tx) => {
     const existente = await tx.apontamentoDiaria.findFirst({
       where: { id, ...(contaId ? { funcionario: { contaId } } : {}) },
-      select: { id: true },
+      select: { id: true, funcionario: { select: { contaId: true } } },
     })
     if (!existente) throw new Error('Apontamento não encontrado nesta conta.')
-    await tx.lancamentoFinanceiro.deleteMany({
-      where: { origemTipo: ORIGEM_APONTAMENTO_RH, origemId: id },
-    })
+    const conta = contaId || existente.funcionario?.contaId || 'default'
+    await deletePorOrigem(
+      { contaId: conta, origemTipo: ORIGEM.APONTAMENTO_RH, origemId: id },
+      tx,
+    )
     return tx.apontamentoDiaria.delete({ where: { id } })
   })
 }

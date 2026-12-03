@@ -5,6 +5,7 @@ import {
 } from '@/lib/nfe-recebida'
 import type { DocumentoContra } from '@/lib/nfe/distribuicao'
 import { lerDadosXmlNfe } from '@/lib/nfe/xml-nfe-leitura'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -16,8 +17,6 @@ export async function GET(request: Request) {
   const chave = searchParams.get('chave')
   const id = searchParams.get('id')
   const incluirIgnoradas = searchParams.get('incluirIgnoradas') === '1'
-  const pediuTodas = searchParams.get('todasContas') === '1'
-  const todasContas = gate.usuario.funcao === 'ADMIN' && pediuTodas
 
   try {
     const notas = await listarNfeRecebidas({
@@ -27,12 +26,10 @@ export async function GET(request: Request) {
       chave,
       id,
       incluirIgnoradas,
-      todasContas,
     })
-    return Response.json({ ok: true, notas, todasContas })
+    return Response.json({ ok: true, notas })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao listar NF-e recebidas.'
-    return Response.json({ ok: false, erro: mensagem, notas: [] }, { status: 500 })
+    return respostaDeErro(error, 'Falha ao listar NF-e recebidas.', { notas: [] })
   }
 }
 
@@ -45,7 +42,7 @@ export async function POST(request: Request) {
   try {
     corpo = (await request.json()) as Record<string, unknown>
   } catch {
-    return Response.json({ ok: false, erro: 'JSON inválido.' }, { status: 400 })
+    return jsonErro(400, 'JSON inválido.')
   }
 
   try {
@@ -73,11 +70,11 @@ export async function POST(request: Request) {
 
     const xml = String(corpo.xml || '')
     if (!xml.trim()) {
-      return Response.json({ ok: false, erro: 'Informe xml ou documentos.' }, { status: 400 })
+      return jsonErro(400, 'Informe xml ou documentos.')
     }
     const dados = lerDadosXmlNfe(xml)
     if (!dados || dados.chave.replace(/\D/g, '').length !== 44) {
-      return Response.json({ ok: false, erro: 'XML de NF-e não reconhecido.' }, { status: 400 })
+      return jsonErro(400, 'XML de NF-e não reconhecido.')
     }
     const documento: DocumentoContra = {
       nsu: '000000000000000',
@@ -100,6 +97,6 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, item })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao importar NF-e recebida.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

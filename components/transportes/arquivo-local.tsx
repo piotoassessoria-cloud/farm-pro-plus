@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 type MetaDocumentos = {
   titulo: string
@@ -59,8 +60,10 @@ export function ArquivoLocalField({
           erro?: string
           documento?: { caminhoArquivo?: string; titulo?: string }
         }
-        if (!res.ok || !dado.ok || !dado.documento?.caminhoArquivo) {
-          throw new Error(dado.erro || 'Falha ao gravar em Documentos.')
+        if (!res.ok || dado.ok === false || !dado.documento?.caminhoArquivo) {
+          throw new Error(
+            mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao gravar em Documentos.')),
+          )
         }
         onChange(dado.documento.caminhoArquivo)
         setNomeLocal(file.name)
@@ -74,7 +77,9 @@ export function ArquivoLocalField({
         body.set('arquivo', file)
         const res = await fetch('/api/transportes/arquivos', { method: 'POST', body })
         const dado = (await res.json()) as { ok?: boolean; caminho?: string; erro?: string }
-        if (!res.ok || !dado.ok || !dado.caminho) throw new Error(dado.erro || 'Falha no upload.')
+        if (!res.ok || dado.ok === false || !dado.caminho) {
+          throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha no upload.')))
+        }
         onChange(dado.caminho)
         setNomeLocal(file.name)
       }
@@ -133,6 +138,112 @@ export function ArquivoLocalField({
           Salvo em Documentos → Financeiro → Comprovantes (data, placa e descrição).
         </p>
       ) : null}
+      {erro ? <p className="mt-1 text-xs text-destructive">{erro}</p> : null}
+    </div>
+  )
+}
+
+type MultiProps = {
+  label: string
+  pasta: 'danfe' | 'cnh' | 'crlv' | 'comprovantes' | 'outros'
+  values: string[]
+  onChange: (caminhos: string[]) => void
+  botaoTexto?: string
+}
+
+/** Vários anexos (ex.: comprovantes) — lista com adicionar/remover. */
+export function ArquivoLocalMultiField({
+  label,
+  pasta,
+  values,
+  onChange,
+  botaoTexto = 'Adicionar arquivo',
+}: MultiProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [enviando, setEnviando] = useState(false)
+  const [erro, setErro] = useState('')
+  const lista = Array.isArray(values) ? values.filter(Boolean) : []
+
+  async function onFiles(files: FileList | null) {
+    if (!files?.length) return
+    setErro('')
+    setEnviando(true)
+    const novos: string[] = []
+    try {
+      for (const file of Array.from(files)) {
+        const body = new FormData()
+        body.set('pasta', pasta)
+        body.set('arquivo', file)
+        const res = await fetch('/api/transportes/arquivos', { method: 'POST', body })
+        const dado = (await res.json()) as { ok?: boolean; caminho?: string; erro?: string }
+        if (!res.ok || dado.ok === false || !dado.caminho) {
+          throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha no upload.')))
+        }
+        novos.push(dado.caminho)
+      }
+      onChange([...lista, ...novos])
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : 'Falha no upload.')
+    } finally {
+      setEnviando(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  function remover(idx: number) {
+    onChange(lista.filter((_, i) => i !== idx))
+  }
+
+  return (
+    <div className="block">
+      <span className="text-sm font-semibold">{label}</span>
+      <div className="mt-1.5 space-y-2">
+        {lista.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum arquivo</p>
+        ) : (
+          <ul className="space-y-1">
+            {lista.map((caminho, idx) => {
+              const nome = caminho.split('/').pop() || caminho
+              return (
+                <li
+                  key={`${caminho}-${idx}`}
+                  className="flex flex-wrap items-center gap-2 text-sm"
+                >
+                  <span className="max-w-[260px] truncate text-muted-foreground" title={nome}>
+                    {nome}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-muted-foreground underline"
+                    onClick={() => remover(idx)}
+                  >
+                    Remover
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.webp"
+            multiple
+            disabled={enviando}
+            className="sr-only"
+            onChange={(e) => void onFiles(e.target.files)}
+          />
+          <button
+            type="button"
+            disabled={enviando}
+            className="inline-flex h-10 items-center rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            onClick={() => inputRef.current?.click()}
+          >
+            {enviando ? 'Enviando…' : botaoTexto}
+          </button>
+        </div>
+      </div>
       {erro ? <p className="mt-1 text-xs text-destructive">{erro}</p> : null}
     </div>
   )

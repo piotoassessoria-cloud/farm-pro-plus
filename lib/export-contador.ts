@@ -125,6 +125,8 @@ function somarContagens(lista: ContagemExportContador[]): ContagemExportContador
       comprasComXml: acc.comprasComXml + c.comprasComXml,
       comprasAguardandoXml: acc.comprasAguardandoXml + c.comprasAguardandoXml,
       mdfe: acc.mdfe + c.mdfe,
+      cteEmitidos: acc.cteEmitidos + c.cteEmitidos,
+      cteRecebidos: acc.cteRecebidos + c.cteRecebidos,
       linhasResumo: acc.linhasResumo + c.linhasResumo,
     }),
     {
@@ -134,6 +136,8 @@ function somarContagens(lista: ContagemExportContador[]): ContagemExportContador
       comprasComXml: 0,
       comprasAguardandoXml: 0,
       mdfe: 0,
+      cteEmitidos: 0,
+      cteRecebidos: 0,
       linhasResumo: 0,
     },
   )
@@ -152,7 +156,7 @@ async function coletarConta(
   const competencia = competenciaDe(mes, ano)
   const prefix = prefixoPasta ? `${prefixoPasta}/` : ''
 
-  const [notasRows, comprasRows, clientes, produtores] = await Promise.all([
+  const [notasRows, comprasRows, ctesRows, clientes, produtores] = await Promise.all([
     prisma.notaFiscal.findMany({
       where: {
         contaId,
@@ -161,6 +165,12 @@ async function coletarConta(
       },
     }),
     prisma.nfeRecebida.findMany({
+      where: {
+        contaId,
+        dataEmissao: { gte: gteDate, lt: ltDate },
+      },
+    }),
+    prisma.cteDocumento.findMany({
       where: {
         contaId,
         dataEmissao: { gte: gteDate, lt: ltDate },
@@ -184,11 +194,15 @@ async function coletarConta(
   const usadosEventos = new Set<string>()
   const usadosCompras = new Set<string>()
   const usadosMdfe = new Set<string>()
+  const usadosCteEmit = new Set<string>()
+  const usadosCteRec = new Set<string>()
 
   let emitidas = 0
   let canceladas = 0
   let cce = 0
   let mdfe = 0
+  let cteEmitidos = 0
+  let cteRecebidos = 0
 
   for (const row of notasRows) {
     const nota = notaParaApi(row)
@@ -236,7 +250,7 @@ async function coletarConta(
           arquivos.push({
             nome: `${prefix}02_NFe_Canceladas_Eventos/${baseNome}-cancelamento.txt`,
             conteudo: [
-              'XML de evento de cancelamento não persistido no AgroNota.',
+              'XML de evento de cancelamento não persistido no Farm Pro+.',
               `Chave: ${chave || nota.chaveAcesso}`,
               `Protocolo: ${nota.protocoloCancelamento || '—'}`,
               `Data: ${nota.dhCancelamento || '—'}`,
@@ -360,6 +374,62 @@ async function coletarConta(
     }
   }
 
+  for (const cte of ctesRows) {
+    const emitido = cte.origem === 'EMITIDA'
+    const semXml = !cte.xmlOriginal?.trim() || cte.statusXml === 'SEM_XML_TERCEIRO'
+    if (emitido) cteEmitidos += 1
+    else cteRecebidos += 1
+    const pastaOk = emitido ? pastas.cteEmitidos : pastas.cteRecebidos
+    if (pastaOk) {
+      const chave = (cte.chaveAcesso || '').replace(/\D/g, '')
+      const base =
+        chave.length === 44
+          ? `CTe-${cte.numero || 's'}-${chave}`
+          : `CTe-${cte.id.slice(0, 8)}`
+      const usados = emitido ? usadosCteEmit : usadosCteRec
+      const pasta = emitido ? '05_CTe_Emitidos' : '06_CTe_Recebidos'
+      if (!semXml) {
+        const nome = nomeXmlUnico(usados, base)
+        arquivos.push({
+          nome: `${prefix}${pasta}/${nome}`,
+          conteudo: cte.xmlOriginal.trim(),
+        })
+      } else {
+        const nome = nomeXmlUnico(usados, `${base}-SEM_XML`)
+        const aviso = [
+          'XML original indisponível na SEFAZ para este CT-e.',
+          'Motivo: CPF/CNPJ do produtor não consta como Remetente, Destinatário, Tomador ou Autorizado (autXML).',
+          `Chave: ${cte.chaveAcesso}`,
+          `Emitente: ${cte.emitenteNome} (${cte.emitenteCnpjCpf})`,
+          `Valor: ${cte.valorPrestacao.toFixed(2)}`,
+          `statusXml: SEM_XML_TERCEIRO`,
+          cte.observacao || '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+        arquivos.push({
+          nome: `${prefix}${pasta}/${nome}.txt`,
+          conteudo: aviso,
+        })
+      }
+    }
+    if (pastas.resumo) {
+      linhas.push({
+        tipo: emitido ? 'CT-e Saída' : 'CT-e Entrada',
+        numero: String(cte.numero || ''),
+        serie: String(cte.serie || ''),
+        chave: cte.chaveAcesso,
+        dataEmissao: cte.dataEmissao.toLocaleDateString('pt-BR', { timeZone: 'America/Belem' }),
+        parte: emitido ? cte.tomadorNome : cte.emitenteNome,
+        documento: emitido ? cte.tomadorCnpjCpf : cte.emitenteCnpjCpf,
+        cfop: cte.cfop || '',
+        valor: cte.valorPrestacao.toFixed(2).replace('.', ','),
+        status: semXml ? `${cte.status}|SEM_XML_TERCEIRO` : cte.status,
+        conta: nomeConta,
+      })
+    }
+  }
+
   return {
     arquivos,
     linhas,
@@ -370,6 +440,8 @@ async function coletarConta(
       comprasComXml,
       comprasAguardandoXml,
       mdfe,
+      cteEmitidos,
+      cteRecebidos,
       linhasResumo: linhas.length,
     },
   }
@@ -475,7 +547,7 @@ export async function gerarZipExportContador(opcoes: OpcoesExportContador): Prom
   arquivos.push({
     nome: 'LEIA-ME.txt',
     conteudo: [
-      'Pacote contábil AgroNota',
+      'Pacote contábil Farm Pro+',
       `Competência: ${competencia}`,
       `Gerado em: ${new Date().toISOString()}`,
       '',

@@ -1,5 +1,6 @@
 import type { Invoice } from '@/lib/invoices'
 import type { NotaFiscalEmitida } from '@/components/nota-fiscal/types'
+import { xmlNfeCompleto } from '@/lib/nfe/xml-nfe-leitura'
 
 export type NfeRecebidaApi = {
   id: string
@@ -43,7 +44,7 @@ function rotuloPropriedadeRecebida(nota: NfeRecebidaApi): string {
   const xml = nota.payloadXml || ''
   const ieDest = String(nota.ieDestinatario || '').replace(/\D/g, '')
   const semIe = !ieDest
-  if (nota.resumo || !xml.trim()) {
+  if (nota.resumo || !xmlNfeCompleto(xml)) {
     return semIe ? 'Resumo da SEFAZ · IE não informada na NFe' : 'Resumo da SEFAZ'
   }
   return semIe ? 'IE não informada na NFe' : 'XML completo'

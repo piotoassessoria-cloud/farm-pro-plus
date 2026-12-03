@@ -1,32 +1,33 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowDownLeft, ArrowUpRight, CheckCircle2, Plus, Wallet } from 'lucide-react'
 import {
-  AmountInput,
   DataTableState,
   Field,
-  GhostButton,
-  KpiCard,
-  KpiGrid,
-  Modal,
-  NextButton,
-  PageHeader,
   PageShell,
   Panel,
-  PrimaryButton,
   RowIconActions,
-  StatusBadge,
   Toast,
 } from '@/components/cadastro-ui'
 import {
+  BtnPrimary,
   DataTable,
   DtBody,
   DtHead,
   DtRow,
   DtTd,
   DtTh,
-} from '@/components/ui/data-table'
+  InputDataBR,
+  InputMoedaBR,
+  KpiCard,
+  KpiGrid,
+  ModalPadrao,
+  PageHeader,
+  StatusBadge,
+} from '@/components/padrao'
 import { FormField, inputControlClass } from '@/components/ui/form-field'
 import {
   CATEGORIAS_FINANCEIRO,
@@ -40,7 +41,16 @@ import {
   type LancamentoDto,
   type MetricasFinanceiro,
 } from '@/lib/financeiro'
-import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
+import {
+  formatBRL,
+  formatDataBr,
+  formatDinheiroBr,
+  formatNumeroBr,
+  hojeInputDate,
+  numeroBr,
+  paraInputDate,
+} from '@/lib/plantio'
 
 const metricasVazias: MetricasFinanceiro = {
   aPagar: 0,
@@ -77,14 +87,55 @@ function toneStatus(status: string, tipo: string) {
   return 'pendente' as const
 }
 
+function BadgeCteVinculo({ item }: { item: LancamentoDto }) {
+  const cte = item.cteVinculo
+  if (!cte && item.origemTipo !== 'CTE_IMPORTADO') return null
+  if (!cte) {
+    return (
+      <span className="mt-1 inline-flex rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+        CT-e (sem vínculo)
+      </span>
+    )
+  }
+  const label = cte.semXmlTerceiro ? 'CT-e Sem XML' : `CT-e #${cte.numero || '—'}`
+  return (
+    <Link
+      href={`/notas?aba=cte&cteId=${encodeURIComponent(cte.id)}`}
+      className="mt-1 inline-flex rounded-md border border-[#0F2537]/25 bg-[#0F2537]/5 px-2 py-0.5 text-[11px] font-bold text-[#0F2537] hover:bg-amber-50 hover:border-amber-300"
+      title={cte.emitenteNome ? `${cte.emitenteNome} · série ${cte.serie}` : 'Abrir CT-e nas Notas'}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {label}
+    </Link>
+  )
+}
+
 export default function FinanceiroPage() {
+  return (
+    <Suspense
+      fallback={
+        <PageShell>
+          <PageHeader title="Financeiro" description="Carregando lançamentos…" />
+        </PageShell>
+      }
+    >
+      <FinanceiroConteudo />
+    </Suspense>
+  )
+}
+
+function FinanceiroConteudo() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const lancamentoIdParam = searchParams.get('lancamentoId')
+  const deepLinkUsado = useRef(false)
   const [lancamentos, setLancamentos] = useState<LancamentoDto[]>([])
   const [metricas, setMetricas] = useState<MetricasFinanceiro>(metricasVazias)
   const [clientes, setClientes] = useState<Pessoa[]>([])
   const [produtores, setProdutores] = useState<Pessoa[]>([])
   const [centros, setCentros] = useState<CentroOpt[]>([])
   const [filtroTipo, setFiltroTipo] = useState('')
-  const [filtroStatus, setFiltroStatus] = useState('PENDENTE')
+  const [filtroStatus, setFiltroStatus] = useState(lancamentoIdParam ? '' : 'PENDENTE')
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
   const [aberto, setAberto] = useState(false)
@@ -108,7 +159,7 @@ export default function FinanceiroPage() {
         fetch('/api/cadastros/produtores', { cache: 'no-store' }),
         fetch('/api/cadastros/centros-custo', { cache: 'no-store' }),
       ])
-      if (!resFin.ok) throw new Error('Não foi possível carregar o financeiro.')
+      if (!resFin.ok) throw new Error(await mensagemErroResposta(resFin, 'Não foi possível carregar o financeiro.'))
       const dado = (await resFin.json()) as { lancamentos: LancamentoDto[]; metricas: MetricasFinanceiro }
       setLancamentos(dado.lancamentos || [])
       setMetricas(dado.metricas || metricasVazias)
@@ -134,6 +185,15 @@ export default function FinanceiroPage() {
   useEffect(() => {
     void carregar()
   }, [carregar])
+
+  useEffect(() => {
+    if (!lancamentoIdParam || deepLinkUsado.current || carregando) return
+    const item = lancamentos.find((l) => l.id === lancamentoIdParam)
+    if (!item) return
+    deepLinkUsado.current = true
+    abrir(item)
+    router.replace('/financeiro', { scroll: false })
+  }, [lancamentoIdParam, lancamentos, carregando, router])
 
   const cards = useMemo(
     () => [
@@ -213,7 +273,9 @@ export default function FinanceiroPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar.')))
+      }
       setAberto(false)
       avisar(editando ? 'Lançamento atualizado.' : 'Lançamento criado.')
       await carregar()
@@ -237,7 +299,9 @@ export default function FinanceiroPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível baixar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível baixar.')))
+      }
       avisar(
         item.tipo === 'RECEBER'
           ? 'Lançamento marcado como recebido.'
@@ -254,7 +318,9 @@ export default function FinanceiroPage() {
     try {
       const res = await fetch(`/api/financeiro?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')))
+      }
       avisar('Lançamento excluído.')
       await carregar()
     } catch (error) {
@@ -267,16 +333,22 @@ export default function FinanceiroPage() {
       <PageHeader
         title="Financeiro"
         description="Contas a pagar e a receber. Pago inclui custos da frota quitados; Recebido são as entradas baixadas."
-        actions={
-          <PrimaryButton onClick={() => abrir()}>
+        primaryAction={
+          <BtnPrimary onClick={() => abrir()}>
             <Plus className="size-4" /> Novo lançamento
-          </PrimaryButton>
+          </BtnPrimary>
         }
       />
 
       <KpiGrid>
         {cards.map((card) => (
-          <KpiCard key={card.label} label={card.label} value={carregando ? '…' : card.valor} icon={card.icon} tone={card.tone} />
+          <KpiCard
+            key={card.label}
+            label={card.label}
+            value={carregando ? '…' : card.valor}
+            icon={card.icon}
+            tone={card.tone}
+          />
         ))}
       </KpiGrid>
 
@@ -318,9 +390,9 @@ export default function FinanceiroPage() {
           emptyTitle="Nenhum registro encontrado"
           emptyDescription="Nenhum lançamento neste filtro. Crie um novo ou ajuste os filtros."
           emptyAction={
-            <PrimaryButton onClick={() => abrir()}>
+            <BtnPrimary onClick={() => abrir()}>
               <Plus className="size-4" /> Novo lançamento
-            </PrimaryButton>
+            </BtnPrimary>
           }
           skeletonCols={7}
         >
@@ -350,6 +422,7 @@ export default function FinanceiroPage() {
                         </span>
                       ) : null}
                     </div>
+                    <BadgeCteVinculo item={item} />
                   </DtTd>
                   <DtTd>{rotuloTipo(item.tipo)}</DtTd>
                   <DtTd>{rotuloCategoria(item.categoria)}</DtTd>
@@ -381,20 +454,27 @@ export default function FinanceiroPage() {
         </DataTableState>
       </Panel>
 
-      {aberto ? (
-        <Modal
-          title={editando ? 'Editar lançamento' : 'Novo lançamento'}
-          onClose={() => !salvando && setAberto(false)}
-          footer={
-            <>
-              <GhostButton onClick={() => setAberto(false)}>Cancelar</GhostButton>
-              <NextButton onClick={() => void salvar()} disabled={salvando}>
-                {salvando ? 'Salvando…' : 'Salvar'}
-              </NextButton>
-            </>
-          }
-        >
-          <div className="grid max-h-[70vh] gap-4 overflow-y-auto pr-1">
+      <ModalPadrao
+        open={aberto}
+        title={editando ? 'Editar lançamento' : 'Novo lançamento'}
+        onClose={() => !salvando && setAberto(false)}
+        onSave={() => void salvar()}
+        saving={salvando}
+      >
+          <div className="grid gap-4 pr-1">
+            {editando?.origemTipo === 'CTE_IMPORTADO' || editando?.cteVinculo ? (
+              <div className="rounded-xl border border-[#0F2537]/15 bg-slate-50 px-3 py-2.5">
+                <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  Documento fiscal de transporte
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <BadgeCteVinculo item={editando} />
+                  {editando.cteVinculo?.emitenteNome ? (
+                    <span className="text-sm text-slate-600">{editando.cteVinculo.emitenteNome}</span>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
             <Field
               label="Descrição"
               value={form.descricao}
@@ -442,18 +522,17 @@ export default function FinanceiroPage() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Valor" required error={erros && !(numeroBr(form.valor) > 0)}>
-                <AmountInput
-                  value={form.valor}
-                  onChange={(valor) => setForm((a) => ({ ...a, valor }))}
+                <InputMoedaBR
+                  value={numeroBr(form.valor) || 0}
+                  onChange={(n) => setForm((a) => ({ ...a, valor: formatDinheiroBr(n) }))}
                   error={erros && !(numeroBr(form.valor) > 0)}
                 />
               </FormField>
               <FormField label="Vencimento" required error={erros && !form.dataVencimento}>
-                <input
-                  type="date"
+                <InputDataBR
                   value={form.dataVencimento}
-                  onChange={(event) => setForm((a) => ({ ...a, dataVencimento: event.target.value }))}
-                  className={`${inputControlClass} ${erros && !form.dataVencimento ? 'border-red-500' : ''}`}
+                  onChange={(dataVencimento) => setForm((a) => ({ ...a, dataVencimento }))}
+                  error={erros && !form.dataVencimento}
                 />
               </FormField>
             </div>
@@ -483,19 +562,14 @@ export default function FinanceiroPage() {
                 </select>
               </label>
               {statusFinanceiroNormalizado(form.status) === 'PAGO' ? (
-                <label className="block">
-                  <span className="text-sm font-semibold">
-                    {form.tipo === 'RECEBER' ? 'Data do recebimento' : 'Data do pagamento'}
-                  </span>
-                  <input
-                    type="date"
+                <FormField
+                  label={form.tipo === 'RECEBER' ? 'Data do recebimento' : 'Data do pagamento'}
+                >
+                  <InputDataBR
                     value={form.dataPagamento || hojeInputDate()}
-                    onChange={(event) =>
-                      setForm((a) => ({ ...a, dataPagamento: event.target.value }))
-                    }
-                    className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                    onChange={(dataPagamento) => setForm((a) => ({ ...a, dataPagamento }))}
                   />
-                </label>
+                </FormField>
               ) : (
                 <div />
               )}
@@ -546,8 +620,7 @@ export default function FinanceiroPage() {
               </select>
             </label>
           </div>
-        </Modal>
-      ) : null}
+      </ModalPadrao>
 
       <Toast message={toast.text} tick={toast.tick} />
     </PageShell>

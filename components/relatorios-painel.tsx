@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CalendarDays, Download, Loader2 } from 'lucide-react'
+import { RelatorioTransportesPainel } from '@/components/relatorio-transportes-painel'
 import { formatBRL } from '@/lib/invoices'
 import {
   anoDaNota,
@@ -13,6 +14,7 @@ import type { NotaFiscalEmitida, PropriedadeCadastro } from '@/components/nota-f
 import type { LancamentoDto } from '@/lib/financeiro'
 import { formatDataBr, hojeInputDate } from '@/lib/plantio'
 import { rotuloTipoFolha, type ItemFolhaDto } from '@/lib/rh'
+import { mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 const MESES = [
   'janeiro',
@@ -155,7 +157,7 @@ export function RelatoriosPainel() {
       if (folhaCompetencia) qs.set('competencia', folhaCompetencia)
       if (folhaStatus) qs.set('status', folhaStatus)
       const res = await fetch(`/api/rh/folha-motorista?${qs.toString()}`, { cache: 'no-store' })
-      if (!res.ok) throw new Error('Falha ao carregar folha de motoristas.')
+      if (!res.ok) throw new Error(await mensagemErroResposta(res, 'Falha ao carregar folha de motoristas.'))
       const json = (await res.json()) as {
         itens?: ItemFolhaDto[]
         resumo?: typeof folhaResumo
@@ -165,7 +167,7 @@ export function RelatoriosPainel() {
       if (json.resumo) setFolhaResumo(json.resumo)
       if (json.motoristas) setMotoristas(json.motoristas)
     } catch (error) {
-      setErro(error instanceof Error ? error.message : 'Falha na folha.')
+      setErro(mensagemErroCatch(error, 'Falha na folha.'))
     } finally {
       setCarregandoFolha(false)
     }
@@ -245,7 +247,7 @@ export function RelatoriosPainel() {
           <select
             value={ano}
             onChange={(event) => setAno(event.target.value)}
-            className="h-11 appearance-none rounded-lg border border-input bg-card pr-10 pl-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-11 appearance-none rounded-lg border border-input bg-card pr-10 pl-3 text-sm outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-600/20"
           >
             {anos.map((item) => (
               <option key={item} value={item}>
@@ -287,12 +289,12 @@ export function RelatoriosPainel() {
         <Cartao
           titulo="Frota · Receita"
           valor={formatBRL(frota?.receitaTotal || 0)}
-          detalhe="Fretes no período"
+          detalhe="Fretes no ano (atalho)"
         />
         <Cartao
           titulo="Frota · Despesa"
           valor={formatBRL(frota?.despesaTotal || 0)}
-          detalhe="Custos operacionais"
+          detalhe="Custos operacionais no ano"
         />
         <Cartao
           titulo="Frota · Resultado"
@@ -316,6 +318,8 @@ export function RelatoriosPainel() {
           }
         />
       </dl>
+
+      <RelatorioTransportesPainel />
 
       <Tabela
         titulo="Por propriedade"
@@ -352,7 +356,7 @@ export function RelatoriosPainel() {
           <button
             type="button"
             onClick={() => exportarRelatorioFolhaPdf()}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-primary px-3 text-sm font-semibold text-primary hover:bg-primary/5"
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-900 hover:bg-amber-50"
           >
             <Download className="size-4" /> Exportar Relatório PDF
           </button>
@@ -457,11 +461,11 @@ function agrupar(
 
 function Cartao({ titulo, valor, detalhe }: { titulo: string; valor: string; detalhe: string }) {
   return (
-    <div className="rounded-xl bg-[#f4f5f4] px-4 py-3">
+    <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
       <dt className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         {titulo}
       </dt>
-      <dd className="mt-1 text-xl font-black">{valor}</dd>
+      <dd className="mt-1 text-xl font-black text-[#0F2537]">{valor}</dd>
       <p className="mt-1 text-xs text-muted-foreground">{detalhe}</p>
     </div>
   )
@@ -496,11 +500,11 @@ function Tabela({
               </tr>
             </thead>
             <tbody>
-              {linhas.map((linha) => (
-                <tr key={linha.join('|')} className="border-b border-border/70">
+              {linhas.map((linha, linhaIdx) => (
+                <tr key={`${linhaIdx}-${linha.join('|')}`} className="border-b border-border/70">
                   {linha.map((celula, index) => (
                     <td
-                      key={`${celula}-${index}`}
+                      key={`${index}-${celula}`}
                       className={`px-2 py-2 ${index === 0 ? 'font-semibold' : ''}`}
                     >
                       {celula}

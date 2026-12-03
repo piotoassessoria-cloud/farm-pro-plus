@@ -48,6 +48,12 @@ next-env.d.ts
 /prisma/dev.db-journal
 /prisma/*.db
 /prisma/*.db-journal
+/prisma/*.db-wal
+/prisma/*.db-shm
+
+# certificados A1 (nunca versionar)
+*.pfx
+*.p12
 
 # uploads locais transportes
 /data/transportes/

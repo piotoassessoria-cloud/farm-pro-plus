@@ -245,10 +245,14 @@ export type ReceitaFreteDto = {
   nf: string | null
   nfComplementar: string | null
   danfeArquivo: string | null
-  comprovanteCfArquivo: string | null
-  cteArquivo: string | null
-  romaneioArquivo: string | null
-  reciboArquivo: string | null
+  /** Anexos por categoria (caminhos). Aceita legado com 1 arquivo. */
+  comprovantesArquivo: string[]
+  comprovanteCfArquivo: string[]
+  nfArquivo: string[]
+  cteArquivo: string[]
+  mdfeArquivo: string[]
+  romaneioArquivo: string[]
+  reciboArquivo: string[]
   qtdKg: number
   sacas: number
   valorSaca: number
@@ -494,7 +498,8 @@ export const SISTEMAS_PREVENTIVA = [
 
 export type CategoriaDespesaOpcao = { value: string; label: string }
 
-const KEY_CATEGORIAS_EXTRA = 'agronota_categorias_despesa_extra'
+const KEY_CATEGORIAS_EXTRA = 'farmpro_categorias_despesa_extra'
+const KEY_CATEGORIAS_EXTRA_LEGADO = 'agronota_categorias_despesa_extra'
 
 function slugCategoria(nome: string) {
   const base = nome
@@ -509,7 +514,18 @@ function slugCategoria(nome: string) {
 export function listarCategoriasDespesaExtras(): CategoriaDespesaOpcao[] {
   if (typeof window === 'undefined') return []
   try {
-    const raw = window.localStorage.getItem(KEY_CATEGORIAS_EXTRA)
+    let raw = window.localStorage.getItem(KEY_CATEGORIAS_EXTRA)
+    if (!raw) {
+      raw = window.localStorage.getItem(KEY_CATEGORIAS_EXTRA_LEGADO)
+      if (raw) {
+        window.localStorage.setItem(KEY_CATEGORIAS_EXTRA, raw)
+        try {
+          window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA_LEGADO)
+        } catch {
+          /* ignore */
+        }
+      }
+    }
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
@@ -532,6 +548,11 @@ export function salvarCategoriaDespesaExtra(nome: string): CategoriaDespesaOpcao
   if (existenteExtra) return existenteExtra
   const novo = { value, label }
   window.localStorage.setItem(KEY_CATEGORIAS_EXTRA, JSON.stringify([novo, ...atual]))
+  try {
+    window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA_LEGADO)
+  } catch {
+    /* ignore */
+  }
   return novo
 }
 

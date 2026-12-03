@@ -1,5 +1,6 @@
 'use client'
 
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   DataTable,
@@ -62,7 +63,9 @@ export default function CentrosCustoPage() {
     try {
       const res = await fetch('/api/cadastros/centros-custo', { cache: 'no-store' })
       const dado = (await res.json()) as { ok?: boolean; itens?: CentroCustoDto[]; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Falha ao listar centros.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Falha ao listar centros.')))
+      }
       setItens(dado.itens || [])
     } catch (error) {
       avisar(error instanceof Error ? error.message : 'Falha ao carregar.')
@@ -114,7 +117,9 @@ export default function CentrosCustoPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar.')))
+      }
       setAberto(false)
       avisar(editando ? 'Centro atualizado.' : 'Centro criado.')
       await carregar()
@@ -131,7 +136,9 @@ export default function CentrosCustoPage() {
         method: 'DELETE',
       })
       const dado = (await res.json()) as { ok?: boolean; itens?: CentroCustoDto[]; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível desativar.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível desativar.')))
+      }
       setItens(dado.itens || [])
       avisar('Centro desativado.')
     } catch (error) {

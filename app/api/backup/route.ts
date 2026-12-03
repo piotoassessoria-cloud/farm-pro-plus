@@ -1,4 +1,5 @@
 import { exportarBackupSqlite, restaurarBackupSqlite } from '@/lib/backup-sqlite'
+import { jsonErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const backup = await exportarBackupSqlite()
@@ -10,12 +11,12 @@ export async function POST(request: Request) {
   try {
     corpo = await request.json()
   } catch {
-    return Response.json({ ok: false, erro: 'Backup inválido.' }, { status: 400 })
+    return jsonErro(400, 'Backup inválido.')
   }
 
   const backup = corpo as { app?: string } & Record<string, unknown>
   if (backup?.app && backup.app !== 'agronota-sqlite' && backup.app !== 'agronota') {
-    return Response.json({ ok: false, erro: 'Este arquivo não é um backup do AgroNota.' }, { status: 400 })
+    return jsonErro(400, 'Este arquivo não é um backup do AgroNota.')
   }
 
   try {
@@ -23,6 +24,6 @@ export async function POST(request: Request) {
     return Response.json({ ok: true })
   } catch (error) {
     const mensagem = error instanceof Error ? error.message : 'Falha ao restaurar o backup.'
-    return Response.json({ ok: false, erro: mensagem }, { status: 500 })
+    return jsonErro(500, mensagem)
   }
 }

@@ -9,6 +9,7 @@ import { cfopsPorTipo, opcoesAcervo, PRODUTOS_RECOMENDADOS, UNIDADES_MEDIDA, typ
 import { ncmFiscal } from '@/lib/nfe/ncm'
 import { BuscaNcm } from './busca-ncm'
 import { formatCurrency, garantirProdutosRecomendados, parseDecimal, type Produto } from './types'
+import { Textarea } from '@/components/ui/textarea'
 
 const csts = [
   { value: '41', label: '41 - Não tributada' },
@@ -18,6 +19,7 @@ const csts = [
   { value: '20', label: '20 - Com redução de base de cálculo' },
   { value: '51', label: '51 - Diferimento' },
   { value: '60', label: '60 - ICMS cobrado anteriormente por ST' },
+  { value: '90', label: '90 - Outras' },
 ]
 
 const ibs = [
@@ -79,6 +81,8 @@ function ProductWizard({
   const [quantidade, setQuantidade] = useState(produto ? String(produto.quantidade).replace('.', ',') : '')
   const [valorUnitario, setValorUnitario] = useState(produto ? String(produto.valorUnitario).replace('.', ',') : '')
   const [incluirDescricao, setIncluirDescricao] = useState(Boolean(produto?.incluirDescricao))
+  const [numeroSerie, setNumeroSerie] = useState(produto?.numeroSerie ?? '')
+  const [descricaoAdicional, setDescricaoAdicional] = useState(produto?.descricaoAdicional ?? '')
   const [cfop, setCfop] = useState(cfops.some((item) => item.value === cfopInicial) ? cfopInicial : (cfops[0]?.value ?? cfopInicial))
   const [cst, setCst] = useState(produto?.cst ?? '41')
   const [aliquotaIcms, setAliquotaIcms] = useState(produto?.aliquotaIcms ? String(produto.aliquotaIcms).replace('.', ',') : '')
@@ -121,6 +125,10 @@ function ProductWizard({
       setErroTributo('Informe a alíquota de ICMS, maior que zero e até 100.')
       return
     }
+    if (cst === '90' && aliquota > 100) {
+      setErroTributo('A alíquota de ICMS do CST 90 precisa ser até 100 (deixe vazio se não houver ICMS).')
+      return
+    }
     if (cst === '20' && (!(reducao > 0) || reducao >= 100)) {
       setErroTributo('Informe a redução da base de ICMS, maior que zero e menor que 100.')
       return
@@ -133,7 +141,7 @@ function ProductWizard({
       setErroTributo('Informe os valores de ICMS ST retido corretamente.')
       return
     }
-    if (['00', '20', '51'].includes(cst) && pFcp > 0 && pFcp > 100) {
+    if (['00', '20', '51', '90'].includes(cst) && pFcp > 0 && pFcp > 100) {
       setErroTributo('A alíquota de FCP precisa ser até 100.')
       return
     }
@@ -147,10 +155,11 @@ function ProductWizard({
       valorUnitario: valor,
       cfop,
       cst,
-      aliquotaIcms: destaca || precisaAliquotaDeson ? aliquota : undefined,
+      aliquotaIcms:
+        destaca || precisaAliquotaDeson || (cst === '90' && aliquota > 0) ? aliquota : undefined,
       reducaoIcms: cst === '20' ? reducao : undefined,
       diferimentoIcms: cst === '51' ? diferimento : undefined,
-      aliquotaFcp: ['00', '20', '51'].includes(cst) && pFcp > 0 ? pFcp : undefined,
+      aliquotaFcp: ['00', '20', '51', '90'].includes(cst) && pFcp > 0 ? pFcp : undefined,
       baseStRetido: cst === '60' ? baseSt : undefined,
       aliquotaSt: cst === '60' ? pSt : undefined,
       icmsStRetido: cst === '60' ? vSt : undefined,
@@ -158,6 +167,8 @@ function ProductWizard({
       ibsCbs,
       icmsDesonerado: ['40', '41', '50'].includes(cst) ? icmsDesonerado : false,
       incluirDescricao,
+      numeroSerie: incluirDescricao ? numeroSerie.trim() || undefined : undefined,
+      descricaoAdicional: incluirDescricao ? descricaoAdicional.trim() || undefined : undefined,
       ativo: true,
     })
   }
@@ -258,15 +269,73 @@ function ProductWizard({
               <Input readOnly value={formatCurrency(total)} className="mt-1.5 border-[#e4e6e4] bg-[#f4f5f4]" />
             </label>
           </div>
-          <Toggle checked={incluirDescricao} onChange={setIncluirDescricao} label="Incluir descrição deste produto" />
+          <Toggle
+            checked={incluirDescricao}
+            onChange={(ligado) => {
+              setIncluirDescricao(ligado)
+              if (!ligado) {
+                setNumeroSerie('')
+                setDescricaoAdicional('')
+              }
+            }}
+            label="Incluir descrição deste produto"
+          />
+          {incluirDescricao ? (
+            <div className="grid gap-3 rounded-xl border border-[#d7e8dc] bg-[#f7fbf8] p-3">
+              <label className="block text-sm font-semibold">
+                Número de série
+                <Input
+                  value={numeroSerie}
+                  onChange={(event) => setNumeroSerie(event.target.value)}
+                  placeholder="Ex.: SA5000-24L-001234"
+                  className="mt-1.5 border-[#e4e6e4] bg-white"
+                  maxLength={120}
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Descrição adicional
+                <Textarea
+                  value={descricaoAdicional}
+                  onChange={(event) => setDescricaoAdicional(event.target.value)}
+                  placeholder="Cor, ano, observações do bem…"
+                  className="mt-1.5 min-h-20 border-[#e4e6e4] bg-white"
+                  maxLength={400}
+                />
+              </label>
+              <p className="text-xs text-[#5b625f]">
+                Vai para a tag <code className="rounded bg-white px-1">infAdProd</code> da NF-e (DANFE) sem alterar o nome comercial do produto.
+              </p>
+            </div>
+          ) : null}
         </div>
       ) : (
         <div className="grid gap-4">
-          <div className="rounded-lg bg-[#f4f5f4] px-4 py-3 text-sm font-semibold">{descricao || 'Produto'}</div>
+          <div className="rounded-lg bg-[#f4f5f4] px-4 py-3 text-sm font-semibold">
+            <p>{descricao || 'Produto'}</p>
+            {incluirDescricao && (numeroSerie.trim() || descricaoAdicional.trim()) ? (
+              <p className="mt-1 text-xs font-normal text-[#5b625f]">
+                {[numeroSerie.trim() ? `Nº série ${numeroSerie.trim()}` : null, descricaoAdicional.trim() || null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            ) : null}
+          </div>
           <SelectField label="CFOP" required value={cfop} onChange={setCfop} options={cfops} />
           <SelectField label="Situação Tributária (CST)" required value={cst} onChange={(valor) => { setCst(valor); setErroTributo('') }} options={csts} />
           {(cst === '00' || cst === '20' || cst === '51' || (icmsDesonerado && ['40', '41', '50'].includes(cst))) && (
             <NumberField label="Alíquota de ICMS (%)" required value={aliquotaIcms} onChange={setAliquotaIcms} />
+          )}
+          {cst === '90' && (
+            <>
+              <NumberField
+                label="Alíquota de ICMS (%) — opcional"
+                value={aliquotaIcms}
+                onChange={setAliquotaIcms}
+              />
+              <p className="text-xs text-[#5b625f]">
+                CST 90 (Outras): deixe a alíquota vazia se não houver ICMS (comum em transferência de ativo).
+              </p>
+            </>
           )}
           {cst === '20' && (
             <NumberField label="Redução da base de ICMS (%)" required value={reducaoIcms} onChange={setReducaoIcms} />
@@ -274,7 +343,7 @@ function ProductWizard({
           {cst === '51' && (
             <NumberField label="Diferimento do ICMS (%)" required value={diferimentoIcms} onChange={setDiferimentoIcms} />
           )}
-          {(cst === '00' || cst === '20' || cst === '51') && (
+          {(cst === '00' || cst === '20' || cst === '51' || cst === '90') && (
             <NumberField label="Alíquota FCP (%)" value={aliquotaFcp} onChange={setAliquotaFcp} />
           )}
           {cst === '60' && (

@@ -1,13 +1,10 @@
 import { prisma } from '@/lib/db'
 import { idCentroPorCodigo } from '@/lib/centros-custo'
+import { ORIGEM, upsertPorOrigem } from '@/lib/lancamentos-sync'
 import { dataCalendarioOuAgora, hojeInputDate } from '@/lib/plantio'
 
-export const ORIGEM_FOLHA_CLT = 'FOLHA_CLT'
+export const ORIGEM_FOLHA_CLT = ORIGEM.FOLHA_CLT
 export const CAT_FOLHA_PAGAMENTO = 'FOLHA_PAGAMENTO'
-
-function idNovo() {
-  return crypto.randomUUID()
-}
 
 /** Competência YYYY-MM; vencimento no último dia do mês. */
 export function vencimentoCompetencia(competencia: string) {
@@ -48,39 +45,32 @@ export async function fecharFolhaClt(competencia?: string, contaId?: string) {
     const valor = Number(f.salarioFixo) || 0
     if (valor <= 0) continue
     const origemId = `${f.id}:${comp}`
-    const contaId = f.contaId || 'default'
+    const contaFunc = f.contaId || 'default'
     const centroCustoId =
       f.centroCustoId ||
-      (await idCentroPorCodigo(contaId, f.cargo === 'MOTORISTA' ? 'FROTA' : 'MAO_OBRA_ADMIN'))
+      (await idCentroPorCodigo(contaFunc, f.cargo === 'MOTORISTA' ? 'FROTA' : 'MAO_OBRA_ADMIN'))
     const existente = await prisma.lancamentoFinanceiro.findUnique({
-      where: { origemTipo_origemId: { origemTipo: ORIGEM_FOLHA_CLT, origemId } },
+      where: {
+        contaId_origemTipo_origemId: {
+          contaId: contaFunc,
+          origemTipo: ORIGEM_FOLHA_CLT,
+          origemId,
+        },
+      },
     })
     const descricao = `Folha CLT ${comp} — ${f.nome}`
-    const row = await prisma.lancamentoFinanceiro.upsert({
-      where: { origemTipo_origemId: { origemTipo: ORIGEM_FOLHA_CLT, origemId } },
-      create: {
-        id: idNovo(),
-        descricao,
-        tipo: 'PAGAR',
-        categoria: CAT_FOLHA_PAGAMENTO,
-        valor,
-        dataVencimento: dataCalendarioOuAgora(dataVencimento),
-        status: 'PENDENTE',
-        origemTipo: ORIGEM_FOLHA_CLT,
-        origemId,
-        centroCustoId,
-        contaId,
-      },
-      update: {
-        descricao,
-        valor,
-        categoria: CAT_FOLHA_PAGAMENTO,
-        tipo: 'PAGAR',
-        dataVencimento: dataCalendarioOuAgora(dataVencimento),
-        status: existente?.status === 'PAGO' ? 'PAGO' : 'PENDENTE',
-        centroCustoId,
-        contaId,
-      },
+    const row = await upsertPorOrigem({
+      contaId: contaFunc,
+      origemTipo: ORIGEM_FOLHA_CLT,
+      origemId,
+      descricao,
+      tipo: 'PAGAR',
+      categoria: CAT_FOLHA_PAGAMENTO,
+      valor,
+      dataVencimento: dataCalendarioOuAgora(dataVencimento),
+      status: existente?.status === 'PAGO' ? 'PAGO' : 'PENDENTE',
+      dataPagamento: existente?.status === 'PAGO' ? existente.dataPagamento : null,
+      centroCustoId,
     })
     if (existente) atualizados += 1
     else criados += 1

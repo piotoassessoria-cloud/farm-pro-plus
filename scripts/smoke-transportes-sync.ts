@@ -36,7 +36,13 @@ async function main() {
   assert(await p.abastecimento.findUnique({ where: { despesaId: diesel.id } }), 'Diesel → Abastecimento')
   assert(
     await p.lancamentoFinanceiro.findUnique({
-      where: { origemTipo_origemId: { origemTipo: 'DESPESA_TRANSPORTE', origemId: diesel.id } },
+      where: {
+        contaId_origemTipo_origemId: {
+          contaId: 'default',
+          origemTipo: 'DESPESA_TRANSPORTE',
+          origemId: diesel.id,
+        },
+      },
     }),
     'Diesel → Financeiro PAGAR',
   )
@@ -133,7 +139,13 @@ async function main() {
   })
   assert(
     await p.lancamentoFinanceiro.findUnique({
-      where: { origemTipo_origemId: { origemTipo: 'RECEITA_FRETE', origemId: frete.id } },
+      where: {
+        contaId_origemTipo_origemId: {
+          contaId: 'default',
+          origemTipo: 'RECEITA_FRETE',
+          origemId: frete.id,
+        },
+      },
     }),
     'Frete → RECEBER',
   )

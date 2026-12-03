@@ -23,6 +23,7 @@ import {
   type SafraDto,
   type TalhaoDto,
 } from '@/lib/plantio'
+import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
 
 type PropriedadeOpcao = { id: string; nome: string; areaHa?: number }
 
@@ -53,7 +54,15 @@ export default function PlantioTalhoesPage() {
         fetch('/api/cadastros/propriedades', { cache: 'no-store' }),
         fetch('/api/plantio/apuracao', { cache: 'no-store' }),
       ])
-      if (!resTalhoes.ok || !resSafras.ok || !resProps.ok) throw new Error('Não foi possível carregar talhões.')
+      if (!resTalhoes.ok) {
+        throw new Error(await mensagemErroResposta(resTalhoes, 'Não foi possível carregar talhões.'))
+      }
+      if (!resSafras.ok) {
+        throw new Error(await mensagemErroResposta(resSafras, 'Não foi possível carregar safras.'))
+      }
+      if (!resProps.ok) {
+        throw new Error(await mensagemErroResposta(resProps, 'Não foi possível carregar propriedades.'))
+      }
       const dadoTalhoes = (await resTalhoes.json()) as { talhoes: TalhaoDto[] }
       const dadoSafras = (await resSafras.json()) as { safras: SafraDto[] }
       const props = (await resProps.json()) as PropriedadeOpcao[]
@@ -128,7 +137,11 @@ export default function PlantioTalhoesPage() {
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível salvar o talhão.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível salvar o talhão.')),
+        )
+      }
       setAberto(false)
       avisar(editando ? 'Talhão atualizado.' : 'Talhão cadastrado.')
       await carregar()
@@ -144,7 +157,11 @@ export default function PlantioTalhoesPage() {
     try {
       const res = await fetch(`/api/plantio/talhoes?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
-      if (!res.ok || !dado.ok) throw new Error(dado.erro || 'Não foi possível excluir.')
+      if (!res.ok || dado.ok === false) {
+        throw new Error(
+          mensagemDePayload(dado) || (await mensagemErroResposta(res, 'Não foi possível excluir.')),
+        )
+      }
       avisar('Talhão excluído.')
       await carregar()
     } catch (error) {

@@ -8,6 +8,7 @@ import {
   consultarViaCep,
   type EnderecoSintegra,
 } from '@/lib/nfe/consulta-cadastro'
+import { jsonErro } from '@/lib/api-resposta'
 
 type Body = {
   documento?: string
@@ -27,13 +28,13 @@ export async function POST(request: Request) {
   try {
     body = (await request.json()) as Body
   } catch {
-    return Response.json({ erro: 'Pedido inválido.' }, { status: 400 })
+    return jsonErro(400, 'Pedido inválido.')
   }
 
   const cep = (body.cep || '').replace(/\D/g, '')
   if (cep.length === 8 && !(body.documento || body.ie)) {
     const via = await consultarViaCep(cep)
-    if (!via.ok) return Response.json({ erro: via.erro }, { status: 404 })
+    if (!via.ok) return jsonErro(404, via.erro)
     return Response.json({ ok: true, dados: via.dados, fonte: 'viacep' })
   }
 
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
   const uf = (body.uf || 'PA').trim().toUpperCase() || 'PA'
 
   if (!documento && !ie) {
-    return Response.json({ erro: 'Informe CPF/CNPJ ou inscrição estadual.' }, { status: 400 })
+    return jsonErro(400, 'Informe CPF/CNPJ ou inscrição estadual.')
   }
 
   const cert = await resolverCertificado(body, gate.contaId)
@@ -62,13 +63,13 @@ export async function POST(request: Request) {
     }
     // Continua para fallback público quando a SEFAZ falha.
     if (documento.length !== 14) {
-      return Response.json({ erro: sefaz.erro }, { status: 422 })
+      return jsonErro(422, sefaz.erro)
     }
   }
 
   if (documento.length === 14) {
     const publico = await consultarBrasilApiCnpj(documento)
-    if (!publico.ok) return Response.json({ erro: publico.erro }, { status: 422 })
+    if (!publico.ok) return jsonErro(422, publico.erro)
     const completo = await enriquecerCep(publico.dados)
     return Response.json({
       ok: true,
@@ -80,13 +81,11 @@ export async function POST(request: Request) {
     })
   }
 
-  return Response.json(
-    {
-      erro: cert
-        ? 'Não foi possível consultar o Sintegra/SEFAZ para este CPF/IE.'
-        : 'Para consultar produtor rural (CPF/IE) no Sintegra, cadastre o certificado A1 do grupo ou informe o CEP.',
-    },
-    { status: 422 },
+  return jsonErro(
+    422,
+    cert
+      ? 'Não foi possível consultar o Sintegra/SEFAZ para este CPF/IE.'
+      : 'Para consultar produtor rural (CPF/IE) no Sintegra, cadastre o certificado A1 do grupo ou informe o CEP.',
   )
 }
 

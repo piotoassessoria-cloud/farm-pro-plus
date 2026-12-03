@@ -12,7 +12,7 @@ export function prefixoBackupHoje(agora = new Date()): string {
   const y = agora.getFullYear()
   const m = String(agora.getMonth() + 1).padStart(2, '0')
   const d = String(agora.getDate()).padStart(2, '0')
-  return `agronota-backup-${y}-${m}-${d}`
+  return `farmpro-backup-${y}-${m}-${d}`
 }
 
 export function nomeArquivoBackup(agora = new Date()): string {
@@ -22,5 +22,10 @@ export function nomeArquivoBackup(agora = new Date()): string {
   const hh = String(agora.getHours()).padStart(2, '0')
   const mm = String(agora.getMinutes()).padStart(2, '0')
   const ss = String(agora.getSeconds()).padStart(2, '0')
-  return `agronota-backup-${y}-${m}-${d}-${hh}${mm}${ss}.zip`
+  return `farmpro-backup-${y}-${m}-${d}-${hh}${mm}${ss}.zip`
+}
+
+/** Aceita nomes novos e legados na pasta /backups. */
+export function ehNomeBackupZip(nome: string) {
+  return /^(farmpro|agronota)-backup-[\w.-]+\.zip$/i.test(nome)
 }

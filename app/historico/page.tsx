@@ -23,6 +23,7 @@ import {
   type ProdutorCadastro,
 } from '@/components/nota-fiscal/types'
 import { formatDataBr } from '@/lib/plantio'
+import { mensagemErroResposta } from '@/lib/api-cliente'
 
 export default function HistoricoPage() {
   const [notas, setNotas] = useState<NotaFiscalEmitida[]>([])
@@ -39,6 +40,13 @@ export default function HistoricoPage() {
         fetch('/api/cadastros/clientes', { cache: 'no-store' }),
         fetch('/api/cadastros/produtores', { cache: 'no-store' }),
       ])
+      if (!resNotas.ok) throw new Error(await mensagemErroResposta(resNotas, 'Falha ao carregar notas.'))
+      if (!resClientes.ok) {
+        throw new Error(await mensagemErroResposta(resClientes, 'Falha ao carregar clientes.'))
+      }
+      if (!resProdutores.ok) {
+        throw new Error(await mensagemErroResposta(resProdutores, 'Falha ao carregar produtores.'))
+      }
       const lista = (await resNotas.json()) as Array<
         NotaFiscalEmitida & { origemNota?: string }
       >

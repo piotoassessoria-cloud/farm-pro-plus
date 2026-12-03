@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { SESSION_COOKIE, origemPublicaDeHeaders, verificarSessao } from '@/lib/auth-session'
+import {
+  SESSION_COOKIE,
+  SESSION_COOKIE_LEGACY,
+  origemPublicaDeHeaders,
+  verificarSessao,
+} from '@/lib/auth-session'
 
 const PUBLICOS = new Set(['/login', '/api/auth/login', '/api/auth/me', '/api/auth/logout'])
 
@@ -23,7 +28,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next()
   }
 
-  const token = request.cookies.get(SESSION_COOKIE)?.value
+  const token =
+    request.cookies.get(SESSION_COOKIE)?.value ||
+    request.cookies.get(SESSION_COOKIE_LEGACY)?.value
   const sessao = await verificarSessao(token)
   const autenticado = Boolean(sessao)
 

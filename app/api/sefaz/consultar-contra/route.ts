@@ -1,7 +1,7 @@
 import { exigirSessao } from '@/lib/auth'
-import { traduzirErroCertificado } from '@/lib/nfe/certificado'
 import { listarNfeRecebidas } from '@/lib/nfe-recebida'
 import { sincronizarNotasContraSefaz } from '@/lib/sefaz-consultar-contra'
+import { jsonErro } from '@/lib/api-resposta'
 
 /**
  * DistDFe (notas emitidas contra o produtor) usa sempre o Ambiente Nacional de Produção
@@ -33,36 +33,18 @@ export async function POST(request: Request) {
       erro: resultado.erro,
       mensagem: resultado.mensagem,
       novas: resultado.novas,
-      xmlCompletos: resultado.xmlCompletos,
-      ciencias: resultado.ciencias,
-      aindaHaBacklog: resultado.aindaHaBacklog,
-      lotes: resultado.lotes,
-      cStat: resultado.cStat,
-      xMotivo: resultado.xMotivo,
-      ultNSU: resultado.ultNSU,
-      maxNSU: resultado.maxNSU,
-      minutosRestantes: resultado.minutosRestantes,
       ambiente: 'producao',
       tpAmb: '1',
       notas,
     })
   } catch (error) {
-    const mensagem = traduzirErroCertificado(error) || 'Falha ao consultar a SEFAZ.'
-    return Response.json(
-      {
-        ok: false,
-        erro: true,
-        mensagem,
-        novas: 0,
-        cStat: '',
-        xMotivo: mensagem,
-        ultNSU: '',
-        maxNSU: '',
-        ambiente: 'producao',
-        tpAmb: '1',
-        notas: [],
-      },
-      { status: 500 },
-    )
+    const mensagem = error instanceof Error ? error.message : 'Falha ao consultar a SEFAZ.'
+    return jsonErro(500, mensagem, {
+      erro: true,
+      novas: 0,
+      ambiente: 'producao',
+      tpAmb: '1',
+      notas: [],
+    })
   }
 }

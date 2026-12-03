@@ -9,6 +9,7 @@ import {
   PASTA_BACKUPS,
   PASTA_TRANSPORTES,
   PASTA_UPLOADS,
+  ehNomeBackupZip,
   nomeArquivoBackup,
   prefixoBackupHoje,
 } from '@/lib/backup/paths'
@@ -69,7 +70,7 @@ export async function listarBackups(): Promise<BackupInfo[]> {
   const itens: BackupInfo[] = []
   for (const nome of nomes) {
     if (!nome.toLowerCase().endsWith('.zip')) continue
-    if (!nome.startsWith('agronota-backup-')) continue
+    if (!ehNomeBackupZip(nome)) continue
     const caminho = path.join(PASTA_BACKUPS, nome)
     const st = await fs.stat(caminho)
     if (!st.isFile()) continue
@@ -148,7 +149,7 @@ export async function criarBackupCompleto(): Promise<ResultadoBackup> {
         path.join(staging, 'MANIFEST.json'),
         JSON.stringify(
           {
-            app: 'agronota',
+            app: 'farmpro',
             tipo: 'backup-arquivo',
             versao: 1,
             geradoEm: agora.toISOString(),
@@ -199,7 +200,7 @@ export async function criarBackupCompleto(): Promise<ResultadoBackup> {
 export function caminhoBackupSeguro(nome: string): string | null {
   const base = path.basename(nome)
   if (!base || base !== nome) return null
-  if (!/^agronota-backup-[\w.-]+\.zip$/i.test(base)) return null
+  if (!ehNomeBackupZip(base)) return null
   const raiz = path.resolve(PASTA_BACKUPS)
   const absoluto = path.resolve(raiz, base)
   const relativo = path.relative(raiz, absoluto)

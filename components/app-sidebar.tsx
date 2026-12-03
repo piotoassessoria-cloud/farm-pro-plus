@@ -15,8 +15,10 @@ import {
   Users,
   Warehouse,
   Wallet,
+  X,
   type LucideIcon,
 } from 'lucide-react'
+import { FarmProLogo } from '@/components/padrao/FarmProLogo'
 import { buscarSessao } from '@/lib/auth-client'
 
 type NavItem = {
@@ -37,10 +39,13 @@ const navItems: NavItem[] = [
   },
   {
     label: 'Notas Fiscais',
-    href: '/',
+    href: '/notas',
     icon: FileText,
     isActive: (pathname) =>
-      pathname === '/' || pathname.startsWith('/emitir') || pathname.startsWith('/historico'),
+      pathname === '/' ||
+      pathname.startsWith('/notas') ||
+      pathname.startsWith('/emitir') ||
+      pathname.startsWith('/historico'),
   },
   {
     label: 'Plantio & custos',
@@ -101,15 +106,64 @@ const navItems: NavItem[] = [
   },
 ]
 
-export function AppSidebar() {
+export function AppSidebar({
+  open = false,
+  onClose,
+}: {
+  open?: boolean
+  onClose?: () => void
+}) {
   return (
     <Suspense fallback={<SidebarShell />}>
-      <AppSidebarNav />
+      <AppSidebarNav open={open} onClose={onClose} />
     </Suspense>
   )
 }
 
-function AppSidebarNav() {
+function NavLinks({
+  itens,
+  pathname,
+  onNavigate,
+  dense,
+}: {
+  itens: NavItem[]
+  pathname: string
+  onNavigate?: () => void
+  dense?: boolean
+}) {
+  return (
+    <nav
+      aria-label="Menu principal"
+      className={
+        dense
+          ? 'flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain px-2 pb-6'
+          : 'mt-2 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-12'
+      }
+    >
+      {itens.map(({ label, href, icon: Icon, isActive }) => {
+        const active = isActive(pathname)
+        return (
+          <Link
+            key={label}
+            href={href}
+            aria-current={active ? 'page' : undefined}
+            onClick={onNavigate}
+            className={`relative flex items-center gap-3 px-4 py-2.5 text-left text-[13px] font-bold transition-colors ${
+              active
+                ? 'bg-[#D97706] text-white'
+                : 'text-white/70 hover:bg-[#16334B] hover:text-white'
+            }`}
+          >
+            <Icon className="size-5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate">{label}</span>
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
+function AppSidebarNav({ open, onClose }: { open?: boolean; onClose?: () => void }) {
   const pathname = usePathname()
   const [ehAdmin, setEhAdmin] = useState(false)
 
@@ -123,51 +177,80 @@ function AppSidebarNav() {
     }
   }, [])
 
+  useEffect(() => {
+    if (!open) return
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') onClose?.()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+
   const itens = navItems.filter((item) => !item.soAdmin || ehAdmin)
 
   return (
-    <aside
-      className="sticky top-0 z-30 flex w-full shrink-0 flex-row overflow-x-hidden bg-sidebar text-sidebar-foreground sm:h-dvh sm:w-24 sm:flex-col sm:overflow-x-visible"
-      style={{ paddingTop: 'env(safe-area-inset-top)' }}
-    >
-      <Link
-        href="/"
-        className="flex h-14 w-14 shrink-0 items-center justify-center bg-primary sm:h-16 sm:w-auto"
-        aria-label="AgroNota"
+    <>
+      {/* Desktop ≥ lg: sidebar permanente */}
+      <aside
+        className="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 flex-col overflow-x-hidden border-r border-[#1E3A5F] bg-[#0F2537] text-white lg:flex"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
-        <Sprout className="size-7 sm:size-8" aria-hidden="true" />
-      </Link>
-      <nav
-        aria-label="Menu principal"
-        className="flex min-w-0 flex-1 flex-row items-stretch overflow-x-auto overscroll-x-contain [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mt-2 sm:flex-col sm:overflow-x-hidden sm:overflow-y-auto sm:pb-4"
-      >
-        {itens.map(({ label, href, icon: Icon, isActive }) => {
-          const active = isActive(pathname)
-          return (
-            <Link
-              key={label}
-              href={href}
-              aria-current={active ? 'page' : undefined}
-              className={`relative flex shrink-0 flex-col items-center justify-center gap-0.5 px-3 py-2 text-center text-[10px] leading-tight font-bold whitespace-nowrap transition-colors sm:gap-1 sm:px-2 sm:py-3 sm:text-[11px] ${
-                active
-                  ? 'bg-sidebar-active text-sidebar-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary sm:after:hidden sm:before:absolute sm:before:inset-y-0 sm:before:left-0 sm:before:w-1 sm:before:bg-primary'
-                  : 'text-sidebar-foreground/70 hover:bg-white/5 hover:text-sidebar-foreground'
-              }`}
-            >
-              <Icon className="size-5 sm:size-6" aria-hidden="true" />
-              {label}
-            </Link>
-          )
-        })}
-      </nav>
-    </aside>
+        <Link
+          href="/notas"
+          className="flex min-h-16 shrink-0 items-center justify-start px-3 py-3"
+          aria-label="Farm Pro +"
+        >
+          <FarmProLogo showText scale="lg" theme="dark" />
+        </Link>
+        <NavLinks itens={itens} pathname={pathname} />
+      </aside>
+
+      {/* < lg: drawer lateral */}
+      {open ? (
+        <div className="fixed inset-0 z-[45] lg:hidden">
+          <button
+            type="button"
+            aria-label="Fechar menu"
+            className="absolute inset-0 bg-black/45"
+            onClick={onClose}
+          />
+          <aside
+            className="absolute inset-y-0 left-0 flex w-[min(18rem,calc(100vw-2.5rem))] flex-col bg-[#0F2537] text-white shadow-2xl"
+            style={{ paddingTop: 'env(safe-area-inset-top)' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu principal"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#1E3A5F] px-3 py-3">
+              <Link
+                href="/notas"
+                aria-label="Farm Pro +"
+                onClick={onClose}
+                className="min-w-0 shrink overflow-hidden"
+              >
+                <FarmProLogo showText scale="sm" theme="dark" className="shrink-0" />
+              </Link>
+              <button
+                type="button"
+                aria-label="Fechar menu"
+                onClick={onClose}
+                className="shrink-0 rounded-md p-2 text-white/80 hover:bg-[#16334B] hover:text-white"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <NavLinks itens={itens} pathname={pathname} onNavigate={onClose} dense />
+          </aside>
+        </div>
+      ) : null}
+    </>
   )
 }
 
 function SidebarShell() {
   return (
     <aside
-      className="sticky top-0 z-30 h-14 w-full shrink-0 bg-sidebar sm:h-dvh sm:w-24"
+      className="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block"
       style={{ paddingTop: 'env(safe-area-inset-top)' }}
     />
   )
