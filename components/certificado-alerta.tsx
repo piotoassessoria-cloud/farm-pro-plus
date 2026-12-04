@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { fetchJson } from '@/lib/api-cliente'
+import { EVENTO_CONTA_ATIVA, EVENTO_NOTAS_ATUALIZADAS } from '@/lib/farmpro-brand'
 
 type StatusResp = {
   ok?: boolean
   pior?: 'ok' | 'a-vencer' | 'vencido' | 'ausente'
   mensagem?: string | null
+  erro?: string
   produtores?: Array<{
     id: string
     nome: string
@@ -17,38 +20,74 @@ type StatusResp = {
   }>
 }
 
+type StatusState = {
+  status: StatusResp | null
+  erroVerificacao: string | null
+}
+
 function useStatusCertificados() {
-  const [status, setStatus] = useState<StatusResp | null>(null)
+  const [state, setState] = useState<StatusState>({ status: null, erroVerificacao: null })
 
   const carregar = useCallback(async () => {
-    try {
-      const res = await fetch('/api/certificados/status', { cache: 'no-store' })
-      if (!res.ok) return
-      const json = (await res.json()) as StatusResp
-      setStatus(json)
-    } catch {
-      setStatus(null)
+    const res = await fetchJson<StatusResp>(
+      '/api/certificados/status',
+      { cache: 'no-store' },
+      'Falha ao verificar certificado A1.',
+    )
+
+    if (!res.ok) {
+      // Sessão expirada/não autenticada: limpa sem alerta intrusivo.
+      if (res.status === 401) {
+        setState({ status: null, erroVerificacao: null })
+        return
+      }
+      // Outros HTTP / rede: não congela validade antiga; mostra aviso discreto.
+      setState({
+        status: null,
+        erroVerificacao: res.erro || 'Falha ao verificar A1.',
+      })
+      return
     }
+
+    setState({ status: res.data, erroVerificacao: null })
   }, [])
 
   useEffect(() => {
     void carregar()
+    const intervalo = window.setInterval(() => {
+      void carregar()
+    }, 60_000)
+
     function onConta() {
       void carregar()
     }
-    window.addEventListener('farmpro:conta-ativa', onConta)
-    window.addEventListener('farmpro:notas-atualizadas', onConta)
+    window.addEventListener(EVENTO_CONTA_ATIVA, onConta)
+    window.addEventListener(EVENTO_NOTAS_ATUALIZADAS, onConta)
     return () => {
-      window.removeEventListener('farmpro:conta-ativa', onConta)
-      window.removeEventListener('farmpro:notas-atualizadas', onConta)
+      window.clearInterval(intervalo)
+      window.removeEventListener(EVENTO_CONTA_ATIVA, onConta)
+      window.removeEventListener(EVENTO_NOTAS_ATUALIZADAS, onConta)
     }
   }, [carregar])
 
-  return status
+  return state
 }
 
 export function CertificadoAlerta() {
-  const status = useStatusCertificados()
+  const { status, erroVerificacao } = useStatusCertificados()
+
+  if (erroVerificacao) {
+    return (
+      <Link
+        href="/configuracoes/certificados"
+        className="mr-auto hidden items-center gap-2 px-5 text-sm font-bold text-[#8b928f] hover:underline lg:flex"
+        title={erroVerificacao}
+      >
+        <ShieldAlert className="size-4 shrink-0 text-[#b45309]" aria-hidden />
+        Falha ao verificar A1
+      </Link>
+    )
+  }
 
   if (!status?.pior || status.pior === 'ok') {
     const okComData = status?.produtores?.find((p) => p.status === 'ok' && p.validadeFim)
@@ -72,6 +111,7 @@ export function CertificadoAlerta() {
       <Link
         href="/configuracoes/certificados"
         className="mr-auto hidden items-center gap-2 px-5 text-sm font-bold text-[#b45309] hover:underline lg:flex"
+        title={status.mensagem || 'Há certificados A1 a vencer'}
       >
         <AlertTriangle className="size-4" aria-hidden />
         {status.mensagem || 'Há certificados A1 a vencer'}
@@ -83,6 +123,7 @@ export function CertificadoAlerta() {
     <Link
       href="/configuracoes/certificados"
       className="mr-auto hidden items-center gap-2 px-5 text-sm font-bold text-[#d93025] hover:underline lg:flex"
+      title={status.mensagem || 'Há certificados A1 vencidos ou ausentes'}
     >
       <AlertTriangle className="size-4 fill-[#d93025] text-white" aria-hidden />
       {status.mensagem || 'Há certificados A1 vencidos ou ausentes'}
@@ -92,8 +133,8 @@ export function CertificadoAlerta() {
 
 /** Faixa amarela no topo quando algum A1 da conta ativa vence em ≤ 30 dias. */
 export function CertificadoBannerTopo() {
-  const status = useStatusCertificados()
-  if (status?.pior !== 'a-vencer') return null
+  const { status, erroVerificacao } = useStatusCertificados()
+  if (erroVerificacao || status?.pior !== 'a-vencer') return null
 
   return (
     <div className="border-b border-[#f0c36a] bg-[#fff4d6] px-4 py-2 text-sm font-semibold text-[#8a5a00]">
@@ -117,14 +158,18 @@ export function CertificadoBannerBloqueante({
   useEffect(() => {
     let ativo = true
     void (async () => {
-      try {
-        const res = await fetch('/api/certificados/status', { cache: 'no-store' })
-        if (!res.ok || !ativo) return
-        const json = (await res.json()) as StatusResp
-        if (ativo) setStatus(json)
-      } catch {
-        if (ativo) setStatus(null)
+      const res = await fetchJson<StatusResp>(
+        '/api/certificados/status',
+        { cache: 'no-store' },
+        'Falha ao verificar certificado A1.',
+      )
+      if (!ativo) return
+      if (!res.ok) {
+        // 401 e demais falhas: não bloqueia a tela com status antigo/incorreto.
+        setStatus(null)
+        return
       }
+      setStatus(res.data)
     })()
     return () => {
       ativo = false
