@@ -5,7 +5,7 @@ import {
   listarCentrosCusto,
   upsertCentroCusto,
 } from '@/lib/centros-custo'
-import { jsonErro } from '@/lib/api-resposta'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -48,8 +48,7 @@ export async function POST(request: Request) {
     })
     return Response.json({ ok: true, item })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return jsonErro(400, mensagem)
+    return respostaDeErro(error, 'Falha ao gravar.')
   }
 }
 
@@ -67,7 +66,6 @@ export async function DELETE(request: Request) {
     const itens = await listarCentrosCusto(gate.contaId)
     return Response.json({ ok: true, itens })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao desativar.'
-    return jsonErro(400, mensagem)
+    return respostaDeErro(error, 'Falha ao desativar.')
   }
 }

@@ -67,8 +67,7 @@ export async function POST(request: Request) {
       }),
     })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao gravar natureza.'
-    return jsonErro(400, mensagem)
+    return respostaDeErro(error, 'Falha ao gravar natureza.')
   }
 }
 
@@ -81,7 +80,6 @@ export async function DELETE(request: Request) {
     await excluirNatureza(id, gate.contaId)
     return Response.json({ ok: true })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return jsonErro(500, mensagem)
+    return respostaDeErro(error, 'Falha ao excluir.')
   }
 }

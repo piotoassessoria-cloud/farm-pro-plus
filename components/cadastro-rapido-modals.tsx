@@ -279,10 +279,13 @@ export function CategoriaRapidoModal({
   open,
   onClose,
   onCriado,
+  contaId,
 }: {
   open: boolean
   onClose: () => void
   onCriado: (item: CategoriaDespesaOpcao) => void
+  /** Conta ativa — categorias personalizadas ficam isoladas por contaId. */
+  contaId?: string | null
 }) {
   const [nome, setNome] = useState('')
   const [erros, setErros] = useState(false)
@@ -297,7 +300,7 @@ export function CategoriaRapidoModal({
     }
     setAviso('')
     try {
-      const item = salvarCategoriaDespesaExtra(nome)
+      const item = salvarCategoriaDespesaExtra(nome, contaId)
       onCriado(item)
       setNome('')
       setErros(false)
@@ -327,7 +330,10 @@ export function CategoriaRapidoModal({
           error={erros && !nome.trim()}
           placeholder="Ex.: Folha, Pedágio, Lavagem…"
         />
-        <p className="text-xs text-muted-foreground">Fica disponível neste dispositivo para os próximos lançamentos de frota.</p>
+        <p className="text-xs text-muted-foreground">
+          Salva na conta ativa (ordem alfabética, sem duplicatas) e fica disponível nos próximos
+          lançamentos deste ambiente.
+        </p>
         {aviso ? <p className="text-sm font-semibold text-destructive">{aviso}</p> : null}
       </div>
     </Modal>

@@ -5,13 +5,16 @@ import {
   type StatusTone as StatusToneBase,
 } from '@/components/ui/status-badge'
 
-export type StatusTone = StatusToneBase | 'cte' | 'info' | 'vencido' | 'autorizada'
+export type StatusTone = StatusToneBase | 'cte' | 'info' | 'vencido' | 'autorizada' | 'atrasado' | 'frota' | 'fazenda'
 
 const EXTRA: Record<string, string> = {
   cte: 'bg-sky-50 text-sky-800 border-sky-200',
   info: 'bg-sky-50 text-sky-800 border-sky-200',
   vencido: 'bg-rose-50 text-rose-800 border-rose-200',
   autorizada: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  atrasado: 'bg-rose-50 text-rose-800 border-rose-200',
+  frota: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  fazenda: 'bg-lime-50 text-lime-900 border-lime-200',
 }
 
 export function statusToneFromLabel(label: string): StatusTone {
@@ -22,6 +25,9 @@ export function statusToneFromLabel(label: string): StatusTone {
     .replace(/\s+/g, '_')
   if (t.includes('CT-E') || t.includes('CTE') || t.includes('INFORMAT')) return 'cte'
   if (t.includes('AUTORIZ')) return 'autorizada'
+  if (t.includes('ATRASAD')) return 'atrasado'
+  if (t.includes('FROTA')) return 'frota'
+  if (t.includes('FAZENDA') || t.includes('LAVOURA')) return 'fazenda'
   if (t.includes('VENCID') || t.includes('VENCIDO')) return 'vencido'
   if (t.includes('EM_DIA') || t === 'EM_DIA') return 'pago'
   if (t.includes('VENCE')) return 'pendente'

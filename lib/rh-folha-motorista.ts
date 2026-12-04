@@ -253,9 +253,17 @@ export async function upsertItemFolha(dado: {
   })
 }
 
-export async function cancelarItemFolhaPorOrigem(origemTipo: string, origemId: string) {
+export async function cancelarItemFolhaPorOrigem(
+  origemTipo: string,
+  origemId: string,
+  contaId?: string,
+) {
   await prisma.itemFolhaMotorista.deleteMany({
-    where: { origemTipo, origemId },
+    where: {
+      origemTipo,
+      origemId,
+      ...(contaId ? { contaId } : {}),
+    },
   })
 }
 
@@ -284,7 +292,7 @@ export async function sincronizarComissaoFrete(opcoes: {
     !opcoes.motoristaId
 
   if (cancelar) {
-    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId)
+    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId, opcoes.contaId)
     return null
   }
 
@@ -292,7 +300,7 @@ export async function sincronizarComissaoFrete(opcoes: {
     where: { id: opcoes.motoristaId!, contaId: opcoes.contaId },
   })
   if (!motorista) {
-    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId)
+    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId, opcoes.contaId)
     return null
   }
 
@@ -316,7 +324,7 @@ export async function sincronizarComissaoFrete(opcoes: {
   const tipoRem = funcionario?.tipoRemuneracao || motorista.tipoRemuneracao
   const pct = Number(funcionario?.percentualComissao ?? motorista.percentualComissao) || 0
   if (!temComissao(tipoRem, pct)) {
-    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId)
+    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId, opcoes.contaId)
     return null
   }
 
@@ -327,7 +335,7 @@ export async function sincronizarComissaoFrete(opcoes: {
       : opcoes.freteTotal
   const valor = Math.round(base * (pct / 100) * 100) / 100
   if (!(valor > 0)) {
-    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId)
+    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, origemId, opcoes.contaId)
     return null
   }
 
@@ -348,9 +356,9 @@ export async function sincronizarComissaoFrete(opcoes: {
   })
 }
 
-async function cancelarTodasOrigensDespesa(despesaId: string) {
+async function cancelarTodasOrigensDespesa(despesaId: string, contaId?: string) {
   for (const origem of ORIGENS_DESPESA_FOLHA) {
-    await cancelarItemFolhaPorOrigem(origem, despesaId)
+    await cancelarItemFolhaPorOrigem(origem, despesaId, contaId)
   }
 }
 
@@ -472,16 +480,16 @@ export async function sincronizarDespesaNaFolha(opcoes: {
   const isFolha = cat === 'FOLHA'
   const isComissao = cat === 'COMISSOES'
   if (!isVale && !isDiaria && !isFolha && !isComissao) {
-    await cancelarTodasOrigensDespesa(opcoes.despesaId)
+    await cancelarTodasOrigensDespesa(opcoes.despesaId, opcoes.contaId)
     return null
   }
   // Honorários / gestão do sistema não são folha de motorista
   if (ehDespesaGestaoSistema(opcoes.detalhe, cat)) {
-    await cancelarTodasOrigensDespesa(opcoes.despesaId)
+    await cancelarTodasOrigensDespesa(opcoes.despesaId, opcoes.contaId)
     return null
   }
   if (!(opcoes.valor > 0)) {
-    await cancelarTodasOrigensDespesa(opcoes.despesaId)
+    await cancelarTodasOrigensDespesa(opcoes.despesaId, opcoes.contaId)
     return null
   }
 
@@ -492,13 +500,13 @@ export async function sincronizarDespesaNaFolha(opcoes: {
     detalhe: opcoes.detalhe,
   })
   if (!motorista) {
-    await cancelarTodasOrigensDespesa(opcoes.despesaId)
+    await cancelarTodasOrigensDespesa(opcoes.despesaId, opcoes.contaId)
     return null
   }
 
   const funcionarioId = await garantirFuncionarioDoMotorista(opcoes.contaId, motorista)
   if (!funcionarioId) {
-    await cancelarTodasOrigensDespesa(opcoes.despesaId)
+    await cancelarTodasOrigensDespesa(opcoes.despesaId, opcoes.contaId)
     return null
   }
 
@@ -514,7 +522,7 @@ export async function sincronizarDespesaNaFolha(opcoes: {
 
   // limpa outras origens do mesmo despesaId
   for (const o of ORIGENS_DESPESA_FOLHA) {
-    if (o !== origemTipo) await cancelarItemFolhaPorOrigem(o, opcoes.despesaId)
+    if (o !== origemTipo) await cancelarItemFolhaPorOrigem(o, opcoes.despesaId, opcoes.contaId)
   }
 
   const natureza = tipo === 'ADIANTAMENTO_VALE' ? 'DESCONTO' : 'CREDITO'

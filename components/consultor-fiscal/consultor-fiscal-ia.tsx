@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Copy, Loader2, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Copy, Loader2, Sparkles, Trash2, X } from 'lucide-react'
 import { FarmProLogo } from '@/components/padrao/FarmProLogo'
 import {
   idMensagemFiscal,
@@ -18,6 +18,8 @@ const PERGUNTAS_RAPIDAS = [
   'O que entra como despesa no LCDPR?',
 ]
 
+const STORAGE_RECOLHIDO = 'farmpro:consultor-fiscal-recolhido'
+
 function rotuloContexto(ctx: Record<string, unknown> | null) {
   if (!ctx) return null
   const modulo = String(ctx.modulo || '').toUpperCase()
@@ -27,6 +29,29 @@ function rotuloContexto(ctx: Record<string, unknown> | null) {
   if (modulo === 'CTE' || modulo === 'CT-E') return 'Lendo dados do CT-e'
   if (modulo) return `Contexto: ${modulo}`
   return 'Contexto da tela ativo'
+}
+
+/** Detecta dialogs/modais com aria-modal (ModalContainer, Dialog, etc.). */
+function useModalAbertoNaTela() {
+  const [modalAberto, setModalAberto] = useState(false)
+
+  useEffect(() => {
+    function checar() {
+      const dialogs = document.querySelectorAll('[aria-modal="true"]')
+      setModalAberto(dialogs.length > 0)
+    }
+    checar()
+    const mo = new MutationObserver(checar)
+    mo.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-modal', 'class', 'style'],
+    })
+    return () => mo.disconnect()
+  }, [])
+
+  return modalAberto
 }
 
 export function ConsultorFiscalIA() {
@@ -45,8 +70,27 @@ export function ConsultorFiscalIA() {
   const [rascunho, setRascunho] = useState('')
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState('')
+  const [recolhido, setRecolhido] = useState(false)
   const fimRef = useRef<HTMLDivElement>(null)
   const enviandoRef = useRef(false)
+  const modalAberto = useModalAbertoNaTela()
+
+  useEffect(() => {
+    try {
+      setRecolhido(sessionStorage.getItem(STORAGE_RECOLHIDO) === '1')
+    } catch {
+      /* ignore */
+    }
+  }, [])
+
+  function definirRecolhido(v: boolean) {
+    setRecolhido(v)
+    try {
+      sessionStorage.setItem(STORAGE_RECOLHIDO, v ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }
 
   const enviar = useCallback(
     async (texto: string, historicoBase?: MensagemChatFiscal[]) => {
@@ -126,26 +170,52 @@ export function ConsultorFiscalIA() {
   }
 
   const badge = rotuloContexto(contextoTela)
+  // FAB fechado some com modal ativo para não cobrir Salvar/Emitir/rodapés.
+  const mostrarFabFechado = !aberto && !modalAberto
 
   return (
     <>
-      {!aberto ? (
+      {mostrarFabFechado && recolhido ? (
         <button
           type="button"
-          onClick={() => abrir()}
-          className="fixed right-4 bottom-4 z-40 flex items-center gap-2 rounded-full border border-[#D97706]/50 bg-[#0F2537] px-3.5 py-2.5 text-sm font-bold text-white shadow-lg shadow-black/20 hover:bg-[#16334B] sm:right-6 sm:bottom-6"
-          aria-label="Abrir Consultor Fiscal IA"
+          onClick={() => definirRecolhido(false)}
+          className="fixed top-1/2 right-0 z-30 flex h-16 w-5 -translate-y-1/2 items-center justify-center rounded-l-md border border-r-0 border-[#D97706]/40 bg-[#0F2537] text-white shadow-md hover:w-6 hover:bg-[#16334B]"
+          title="Mostrar Consultor Fiscal IA"
+          aria-label="Expandir Consultor Fiscal IA"
         >
-          <span className="relative flex size-8 items-center justify-center overflow-hidden rounded-full bg-white/10">
-            <FarmProLogo showText={false} scale="sm" iconSize={32} theme="dark" />
-            <Sparkles className="absolute -top-0.5 -right-0.5 size-3 text-[#D97706]" />
-          </span>
-          <span className="hidden sm:inline">Consultor Fiscal IA</span>
+          <ChevronLeft className="size-3.5" aria-hidden />
         </button>
       ) : null}
 
+      {mostrarFabFechado && !recolhido ? (
+        <div className="fixed right-4 bottom-4 z-30 flex flex-col items-end gap-1">
+          <button
+            type="button"
+            onClick={() => definirRecolhido(true)}
+            className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold text-[#5b625f] hover:bg-black/5 hover:text-[#0F2537]"
+            title="Recolher Consultor Fiscal IA"
+            aria-label="Recolher Consultor Fiscal IA"
+          >
+            Recolher
+            <ChevronRight className="ml-0.5 inline size-3 align-text-bottom" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => abrir()}
+            className="relative flex size-11 items-center justify-center rounded-full border border-[#D97706]/50 bg-[#0F2537] text-white shadow-lg shadow-black/20 hover:bg-[#16334B]"
+            title="Consultor Fiscal IA"
+            aria-label="Abrir Consultor Fiscal IA"
+          >
+            <span className="relative flex size-8 items-center justify-center overflow-hidden rounded-full bg-white/10">
+              <FarmProLogo showText={false} scale="sm" iconSize={28} theme="dark" />
+              <Sparkles className="absolute -top-0.5 -right-0.5 size-3 text-[#D97706]" />
+            </span>
+          </button>
+        </div>
+      ) : null}
+
       {aberto ? (
-        <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-stretch sm:justify-end">
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-stretch sm:justify-end">
           <button
             type="button"
             className="absolute inset-0 bg-black/35"

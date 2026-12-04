@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Loader2 } from 'lucide-react'
+import { CalendarDays, Loader2, Receipt } from 'lucide-react'
+import { EmptyState } from '@/components/ui/empty-state'
 import { formatBRL } from '@/lib/invoices'
 import {
   LIMITE_DECLARACAO_RURAL,
@@ -208,7 +209,12 @@ export function SimulacaoPainel() {
       <div>
         <h2 className="mb-2 text-sm font-bold">Lançamentos que entraram na conta</h2>
         {apuracao.lancamentos.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nenhuma nota ou lançamento neste ano.</p>
+          <EmptyState
+            icon={Receipt}
+            title="Nenhuma nota ou lançamento neste ano"
+            description="Importe NF-e ou registre títulos no Financeiro para montar a simulação de IR."
+            className="rounded-xl border border-dashed border-border bg-muted/20 py-10"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[32rem] text-left text-sm">

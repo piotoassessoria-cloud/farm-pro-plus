@@ -15,7 +15,19 @@ import {
   Panel,
   Toast,
 } from '@/components/cadastro-ui'
-import { BtnOutline, BtnPrimary, KpiCard, KpiGrid, PageHeader } from '@/components/padrao'
+import {
+  BtnOutline,
+  BtnPrimary,
+  KpiCard,
+  KpiGrid,
+  PageHeader,
+  StatusBadge,
+  TD_LANCAMENTO,
+  TD_LANCAMENTO_ACOES,
+  TD_LANCAMENTO_NUM,
+  TH_LANCAMENTO,
+  type StatusTone,
+} from '@/components/padrao'
 import { CertificadoBannerBloqueante } from '@/components/certificado-alerta'
 import { ManifestacaoDialog } from '@/components/nota-fiscal/manifestacao-dialog'
 import {
@@ -471,11 +483,9 @@ export default function ComprasPage() {
                     title={n.emitente}
                     subtitle={`NF ${n.serie}/${n.numero} · ${n.data}`}
                     badge={
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${badgeClass(n.status, n.temXml)}`}
-                      >
+                      <StatusBadge tone={toneStatusCompra(n.status, n.temXml)}>
                         {rotuloStatus(n.status, n.temXml)}
-                      </span>
+                      </StatusBadge>
                     }
                   />
                   {escopo === 'todas' && n.nomeConta ? (
@@ -546,44 +556,42 @@ export default function ComprasPage() {
             <div className="hidden max-w-full min-w-0 overflow-x-auto overscroll-x-contain sm:block">
               <table className="w-full min-w-[800px] border-collapse text-sm">
                 <thead>
-                  <tr className="border-b text-left text-xs font-bold uppercase text-muted-foreground">
-                    <th className="px-2 py-2">Data</th>
-                    <th className="px-2 py-2">NF</th>
-                    {escopo === 'todas' ? <th className="px-2 py-2">Fazenda</th> : null}
-                    <th className="px-2 py-2">Emitente</th>
-                    <th className="px-2 py-2 text-right">Valor</th>
-                    <th className="px-2 py-2">Status</th>
-                    <th className="px-2 py-2 text-right">Ação</th>
+                  <tr className="border-b border-slate-200">
+                    <th className={TH_LANCAMENTO}>Data</th>
+                    <th className={TH_LANCAMENTO}>NF</th>
+                    {escopo === 'todas' ? <th className={TH_LANCAMENTO}>Fazenda</th> : null}
+                    <th className={TH_LANCAMENTO}>Emitente</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
+                    <th className={TH_LANCAMENTO}>Status</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Ação</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtradas.map((n) => (
-                    <tr key={n.chave} className="border-b">
-                      <td className="whitespace-nowrap px-2 py-3">{n.data}</td>
-                      <td className="px-2 py-3 tabular-nums">
+                    <tr key={n.chave} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
+                      <td className={`${TD_LANCAMENTO} whitespace-nowrap`}>{n.data}</td>
+                      <td className={`${TD_LANCAMENTO} tabular-nums`}>
                         {n.serie}/{n.numero}
                       </td>
                       {escopo === 'todas' ? (
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO}>
                           <span className="rounded-full bg-[#e8f7ee] px-2 py-0.5 text-[11px] font-bold text-[#1a8f40]">
                             {n.nomeConta || '—'}
                           </span>
                         </td>
                       ) : null}
-                      <td className="max-w-[220px] truncate px-2 py-3" title={n.emitente}>
+                      <td className={`${TD_LANCAMENTO} max-w-[220px] truncate`} title={n.emitente}>
                         {n.emitente}
                       </td>
-                      <td className="px-2 py-3 text-right font-semibold tabular-nums">
+                      <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>
                         {formatBRL(n.valor)}
                       </td>
-                      <td className="px-2 py-3">
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${badgeClass(n.status, n.temXml)}`}
-                        >
+                      <td className={TD_LANCAMENTO}>
+                        <StatusBadge tone={toneStatusCompra(n.status, n.temXml)}>
                           {rotuloStatus(n.status, n.temXml)}
-                        </span>
+                        </StatusBadge>
                       </td>
-                      <td className="px-2 py-3 text-right">
+                      <td className={TD_LANCAMENTO_ACOES}>
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
                           {!n.cancelada && n.temXml ? (
                             <button
@@ -676,11 +684,7 @@ export default function ComprasPage() {
                     subtitle={
                       p.itens && p.itens.length > 1 ? `+${p.itens.length - 1} item(ns)` : undefined
                     }
-                    badge={
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
-                        {p.status}
-                      </span>
-                    }
+                    badge={<StatusBadge>{p.status}</StatusBadge>}
                   />
                   <dl className="mt-3 space-y-1.5">
                     <ListCardMeta label="Data" value={formatDataBr(p.dataPedido)} />
@@ -692,27 +696,29 @@ export default function ComprasPage() {
             <div className="hidden max-w-full min-w-0 overflow-x-auto overscroll-x-contain sm:block">
               <table className="w-full min-w-[640px] border-collapse text-sm">
                 <thead>
-                  <tr className="border-b text-left text-xs font-bold uppercase text-muted-foreground">
-                    <th className="px-2 py-2">Data</th>
-                    <th className="px-2 py-2">Descrição</th>
-                    <th className="px-2 py-2">Status</th>
-                    <th className="px-2 py-2 text-right">Valor</th>
+                  <tr className="border-b border-slate-200">
+                    <th className={TH_LANCAMENTO}>Data</th>
+                    <th className={TH_LANCAMENTO}>Descrição</th>
+                    <th className={TH_LANCAMENTO}>Status</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
                   </tr>
                 </thead>
                 <tbody>
                   {avulsos.map((p) => (
-                    <tr key={p.id} className="border-b">
-                      <td className="whitespace-nowrap px-2 py-3">
+                    <tr key={p.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
+                      <td className={`${TD_LANCAMENTO} whitespace-nowrap`}>
                         {formatDataBr(p.dataPedido)}
                       </td>
-                      <td className="px-2 py-3">
+                      <td className={TD_LANCAMENTO}>
                         {p.itens?.[0]?.descricao || 'Pedido avulso'}
                         {p.itens && p.itens.length > 1 ? (
                           <span className="text-xs text-muted-foreground"> +{p.itens.length - 1}</span>
                         ) : null}
                       </td>
-                      <td className="px-2 py-3 text-xs font-semibold">{p.status}</td>
-                      <td className="px-2 py-3 text-right font-semibold tabular-nums">
+                      <td className={TD_LANCAMENTO}>
+                        <StatusBadge>{p.status}</StatusBadge>
+                      </td>
+                      <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>
                         {formatBRL(p.valorTotal)}
                       </td>
                     </tr>
@@ -786,19 +792,18 @@ function rotuloStatus(status: string, temXml: boolean) {
   return 'Pendente'
 }
 
-function badgeClass(status: string, temXml: boolean) {
-  if (status === 'PROCESSADA_FAZENDA' || status === 'PROCESSADA_TRANSPORTE') {
-    return 'bg-emerald-100 text-emerald-800'
-  }
-  if (status === 'IGNORADA_PESSOAL') return 'bg-slate-200 text-slate-700'
-  if (!temXml) return 'bg-amber-100 text-amber-900'
+function toneStatusCompra(status: string, temXml: boolean): StatusTone {
+  if (status === 'PROCESSADA_FAZENDA') return 'fazenda'
+  if (status === 'PROCESSADA_TRANSPORTE') return 'frota'
+  if (status === 'IGNORADA_PESSOAL') return 'neutro'
+  if (!temXml) return 'pendente'
   if (
     status === 'XML_COMPLETO' ||
     status === 'EM_REVISAO' ||
     status === 'PENDENTE' ||
     status === 'AGUARDANDO_XML'
   ) {
-    return 'bg-sky-100 text-sky-900'
+    return 'info'
   }
-  return 'bg-slate-100 text-slate-700'
+  return 'pendente'
 }

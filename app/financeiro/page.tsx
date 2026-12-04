@@ -496,7 +496,7 @@ function FinanceiroConteudo() {
                       status: statusFinanceiroNormalizado(a.status),
                     }))
                   }}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
                 >
                   {TIPOS_LANCAMENTO.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -510,7 +510,7 @@ function FinanceiroConteudo() {
                 <select
                   value={form.categoria}
                   onChange={(event) => setForm((a) => ({ ...a, categoria: event.target.value }))}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
                 >
                   {CATEGORIAS_FINANCEIRO.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -552,7 +552,7 @@ function FinanceiroConteudo() {
                         status === 'PAGO' ? a.dataPagamento || hojeInputDate() : '',
                     }))
                   }}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold outline-none focus:border-primary"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold outline-none focus:border-primary"
                 >
                   {opcoesStatusForm.map((item) => (
                     <option key={item.value} value={item.value}>
@@ -579,7 +579,7 @@ function FinanceiroConteudo() {
               <select
                 value={form.centroCustoId}
                 onChange={(event) => setForm((a) => ({ ...a, centroCustoId: event.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
               >
                 <option value="">Sem centro</option>
                 {centrosForm.map((item) => (
@@ -594,7 +594,7 @@ function FinanceiroConteudo() {
               <select
                 value={form.clienteId}
                 onChange={(event) => setForm((a) => ({ ...a, clienteId: event.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
               >
                 <option value="">Nenhum</option>
                 {clientes.map((item) => (
@@ -609,7 +609,7 @@ function FinanceiroConteudo() {
               <select
                 value={form.produtorId}
                 onChange={(event) => setForm((a) => ({ ...a, produtorId: event.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
               >
                 <option value="">Nenhum</option>
                 {produtores.map((item) => (

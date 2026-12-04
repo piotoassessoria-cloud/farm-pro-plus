@@ -17,13 +17,22 @@ import {
   RowIconActions,
   Toast,
 } from '@/components/cadastro-ui'
-import { InputDataBR } from '@/components/padrao'
+import {
+  InputDataBR,
+  LancamentoFormGrid,
+  StatusBadge,
+  TD_LANCAMENTO,
+  TD_LANCAMENTO_ACOES,
+  TD_LANCAMENTO_NUM,
+  TH_LANCAMENTO,
+} from '@/components/padrao'
 import { FormField } from '@/components/ui/form-field'
 import { CategoriaRapidoModal, MotoristaRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
 import { SelectComMais } from '@/components/select-com-mais'
-import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
+import { ArquivoLocalMultiField, listaArquivosValor } from '@/components/transportes/arquivo-local'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
 import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
+import { buscarSessao } from '@/lib/auth-client'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
 import {
   SISTEMAS_PREVENTIVA,
@@ -32,6 +41,7 @@ import {
   calcularKmPorLitro,
   ehManutencaoPorValidade,
   fechadoDeStatusPagamento,
+  listarCategoriasDespesaAgrupadas,
   listarCategoriasDespesaTodas,
   rotuloCategoriaDespesa,
   rotuloStatusPagamentoCusto,
@@ -58,9 +68,9 @@ function formVazio() {
     hodometroKm: '',
     veiculoPlaca: '',
     motoristaId: '',
-    comprovante: '',
-    reciboArquivo: '',
-    ordemServicoArquivo: '',
+    comprovante: [] as string[],
+    reciboArquivo: [] as string[],
+    ordemServicoArquivo: [] as string[],
     reciboNf: '',
     categoria: 'DIESEL',
     tipoManutencao: 'PREVENTIVA',
@@ -94,11 +104,28 @@ export default function TransportesCustosPage() {
   const [modalVeiculo, setModalVeiculo] = useState(false)
   const [modalMotorista, setModalMotorista] = useState(false)
   const [modalCategoria, setModalCategoria] = useState(false)
-  const [categorias, setCategorias] = useState<CategoriaDespesaOpcao[]>(() => listarCategoriasDespesaTodas())
+  const [contaId, setContaId] = useState<string>('default')
+  const [categorias, setCategorias] = useState<CategoriaDespesaOpcao[]>(() =>
+    listarCategoriasDespesaTodas(undefined, 'frota'),
+  )
   const [centrosFazenda, setCentrosFazenda] = useState<CentroFazendaOpt[]>([])
   const [safras, setSafras] = useState<SafraOpt[]>([])
 
   const avisar = useCallback((text: string) => setToast({ text, tick: Date.now() }), [])
+
+  const categoriasAgrupadas = useMemo(
+    () => listarCategoriasDespesaAgrupadas(contaId, 'frota'),
+    [contaId, categorias],
+  )
+
+  useEffect(() => {
+    void (async () => {
+      const sessao = await buscarSessao()
+      const cid = sessao?.contaId || 'default'
+      setContaId(cid)
+      setCategorias(listarCategoriasDespesaTodas(cid, 'frota'))
+    })()
+  }, [])
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -193,9 +220,9 @@ export default function TransportesCustosPage() {
             veiculoPlaca: item.veiculoPlaca,
             motoristaId:
               item.motoristaId || motoristas.find((m) => m.nome === item.motoristaNome)?.id || '',
-            comprovante: item.comprovante || '',
-            reciboArquivo: item.reciboArquivo || '',
-            ordemServicoArquivo: item.ordemServicoArquivo || '',
+            comprovante: listaArquivosValor(item.comprovante),
+            reciboArquivo: listaArquivosValor(item.reciboArquivo),
+            ordemServicoArquivo: listaArquivosValor(item.ordemServicoArquivo),
             reciboNf: item.reciboNf || '',
             categoria: item.categoria,
             tipoManutencao: item.tipoManutencao === 'PNEU' ? 'CORRETIVA' : item.tipoManutencao || 'PREVENTIVA',
@@ -247,11 +274,13 @@ export default function TransportesCustosPage() {
         valor = qtd * valorUnitario
       }
 
-      const comprovante = form.comprovante || null
-      const reciboArquivo = form.reciboArquivo || null
-      const ordemServicoArquivo = form.ordemServicoArquivo || null
+      const comprovante = form.comprovante || []
+      const reciboArquivo = form.reciboArquivo || []
+      const ordemServicoArquivo = form.ordemServicoArquivo || []
       const msgDoc =
-        [comprovante, reciboArquivo, ordemServicoArquivo].some((p) => p?.includes('/uploads/documentos/'))
+        [...comprovante, ...reciboArquivo, ...ordemServicoArquivo].some((p) =>
+          p.includes('/uploads/documentos/'),
+        )
           ? ' · anexos em Documentos/Financeiro'
           : ''
 
@@ -373,7 +402,7 @@ export default function TransportesCustosPage() {
             <select
               value={filtroCategoria}
               onChange={(e) => setFiltroCategoria(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+              className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todas</option>
               {categorias.map((c) => (
@@ -388,7 +417,7 @@ export default function TransportesCustosPage() {
             <select
               value={filtroMotorista}
               onChange={(e) => setFiltroMotorista(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+              className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todos</option>
               {motoristas.map((m) => (
@@ -403,7 +432,7 @@ export default function TransportesCustosPage() {
             <select
               value={filtroPlaca}
               onChange={(e) => setFiltroPlaca(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+              className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todas</option>
               {veiculos.map((v) => (
@@ -422,66 +451,67 @@ export default function TransportesCustosPage() {
         ) : despesas.length === 0 ? (
           <p className="py-6 text-sm text-muted-foreground">Nenhum custo lançado.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
             <table className="min-w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="px-2 py-2 font-semibold">Data</th>
-                  <th className="px-2 py-2 font-semibold">Categoria</th>
-                  <th className="px-2 py-2 font-semibold">Detalhe</th>
-                  <th className="px-2 py-2 font-semibold">Motorista</th>
-                  <th className="px-2 py-2 font-semibold">Placa</th>
-                  <th className="px-2 py-2 font-semibold">Hodômetro</th>
-                  <th className="px-2 py-2 font-semibold">Viagem</th>
-                  <th className="px-2 py-2 font-semibold">Qtd</th>
-                  <th className="px-2 py-2 font-semibold">Valor</th>
-                  <th className="px-2 py-2 font-semibold">Pagamento</th>
-                  <th className="px-2 py-2 font-semibold">Ações</th>
+                <tr className="border-b border-slate-200">
+                  <th className={TH_LANCAMENTO}>Data</th>
+                  <th className={TH_LANCAMENTO}>Categoria</th>
+                  <th className={TH_LANCAMENTO}>Detalhe</th>
+                  <th className={TH_LANCAMENTO}>Motorista</th>
+                  <th className={TH_LANCAMENTO}>Placa</th>
+                  <th className={`${TH_LANCAMENTO} text-right`}>Hodômetro</th>
+                  <th className={TH_LANCAMENTO}>Viagem</th>
+                  <th className={`${TH_LANCAMENTO} text-right`}>Qtd</th>
+                  <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
+                  <th className={TH_LANCAMENTO}>Status</th>
+                  <th className={`${TH_LANCAMENTO} text-right`}>Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {despesas.map((item) => (
-                  <tr key={item.id} className="border-b border-border/70">
-                    <td className="px-2 py-3">{formatDataBr(item.data)}</td>
-                    <td className="px-2 py-3">
-                      {rotuloCategoriaDespesa(item.categoria)}
+                  <tr key={item.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
+                    <td className={TD_LANCAMENTO}>{formatDataBr(item.data)}</td>
+                    <td className={TD_LANCAMENTO}>
+                      {rotuloCategoriaDespesa(item.categoria, contaId)}
                       {item.tipoManutencao ? (
                         <div className="text-xs text-muted-foreground">{rotuloTipoManutencao(item.tipoManutencao)}</div>
                       ) : null}
                     </td>
-                    <td className="px-2 py-3">
+                    <td className={TD_LANCAMENTO}>
                       {item.detalheDespesa}
                       {item.reciboNf ? <div className="text-muted-foreground">NF/recibo: {item.reciboNf}</div> : null}
-                      {(item.comprovante || item.reciboArquivo || item.ordemServicoArquivo) ? (
-                        <div className="mt-1 flex flex-wrap gap-2 text-xs font-semibold">
-                          {item.comprovante ? (
-                            <a href={item.comprovante} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                              Comprovante
-                            </a>
-                          ) : null}
-                          {item.reciboArquivo ? (
-                            <a href={item.reciboArquivo} target="_blank" rel="noreferrer" className="text-primary hover:underline">
-                              Recibo
-                            </a>
-                          ) : null}
-                          {item.ordemServicoArquivo ? (
-                            <a
-                              href={item.ordemServicoArquivo}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-primary hover:underline"
-                            >
-                              OS
-                            </a>
-                          ) : null}
-                        </div>
-                      ) : null}
+                      {(() => {
+                        const comps = listaArquivosValor(item.comprovante)
+                        const recibos = listaArquivosValor(item.reciboArquivo)
+                        const oss = listaArquivosValor(item.ordemServicoArquivo)
+                        if (!comps.length && !recibos.length && !oss.length) return null
+                        return (
+                          <div className="mt-1 flex flex-wrap gap-2 text-xs font-semibold">
+                            {comps.map((href, i) => (
+                              <a key={`c-${i}`} href={href} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                                {comps.length > 1 ? `Comprovante ${i + 1}` : 'Comprovante'}
+                              </a>
+                            ))}
+                            {recibos.map((href, i) => (
+                              <a key={`r-${i}`} href={href} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                                {recibos.length > 1 ? `Recibo ${i + 1}` : 'Recibo'}
+                              </a>
+                            ))}
+                            {oss.map((href, i) => (
+                              <a key={`o-${i}`} href={href} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                                {oss.length > 1 ? `OS ${i + 1}` : 'OS'}
+                              </a>
+                            ))}
+                          </div>
+                        )
+                      })()}
                     </td>
-                    <td className="px-2 py-3">{item.motoristaNome || '—'}</td>
-                    <td className="px-2 py-3">{item.veiculoPlaca}</td>
-                    <td className="px-2 py-3">{item.hodometroKm?.toLocaleString('pt-BR') ?? '—'}</td>
-                    <td className="px-2 py-3">{item.codigoViagem || '—'}</td>
-                    <td className="px-2 py-3">
+                    <td className={TD_LANCAMENTO}>{item.motoristaNome || '—'}</td>
+                    <td className={TD_LANCAMENTO}>{item.veiculoPlaca}</td>
+                    <td className={TD_LANCAMENTO_NUM}>{item.hodometroKm?.toLocaleString('pt-BR') ?? '—'}</td>
+                    <td className={TD_LANCAMENTO}>{item.codigoViagem || '—'}</td>
+                    <td className={TD_LANCAMENTO_NUM}>
                       {formatNumeroBr(item.qtd || 0, 3)}
                       {item.categoria === 'MILHO' && item.qtd > 0 && item.valor > 0 ? (
                         <span className="mt-0.5 block text-[11px] text-muted-foreground">
@@ -489,19 +519,13 @@ export default function TransportesCustosPage() {
                         </span>
                       ) : null}
                     </td>
-                    <td className="px-2 py-3 font-semibold">{formatBRL(item.valor)}</td>
-                    <td className="px-2 py-3">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                          item.fechado
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-900'
-                        }`}
-                      >
-                        {rotuloStatusPagamentoCusto(item.fechado)}
-                      </span>
+                    <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>{formatBRL(item.valor)}</td>
+                    <td className={TD_LANCAMENTO}>
+                      <StatusBadge>
+                        {item.fechado ? 'Pago' : rotuloStatusPagamentoCusto(item.fechado)}
+                      </StatusBadge>
                     </td>
-                    <td className="px-2 py-3">
+                    <td className={TD_LANCAMENTO_ACOES}>
                       <RowIconActions onEdit={() => abrir(item)} onDelete={() => void excluir(item.id)} />
                     </td>
                   </tr>
@@ -525,7 +549,7 @@ export default function TransportesCustosPage() {
             </>
           }
         >
-          <div className="grid gap-4 sm:grid-cols-2">
+          <LancamentoFormGrid>
             <label className="block">
               <span className="text-sm font-semibold">
                 Data <span className="text-destructive">*</span>
@@ -538,6 +562,7 @@ export default function TransportesCustosPage() {
             </label>
             <SelectComMais
               label="Categoria"
+              required
               value={form.categoria}
               onChange={(valor) =>
                 setForm((f) => ({
@@ -547,7 +572,7 @@ export default function TransportesCustosPage() {
                   sistemaPreventiva: valor === 'PNEUS' ? 'PNEUS' : f.sistemaPreventiva || 'MOTOR',
                 }))
               }
-              options={categorias}
+              groups={categoriasAgrupadas.map((g) => ({ label: g.label, options: g.opcoes }))}
               onNovo={() => setModalCategoria(true)}
               novoLabel="Cadastrar categoria"
             />
@@ -573,7 +598,7 @@ export default function TransportesCustosPage() {
                       kmTroca: tipo === 'BATERIA' ? '' : f.kmTroca,
                     }))
                   }}
-                  className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
+                  className={`mt-1.5 h-10 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
                     erros && !form.tipoManutencao ? 'border-destructive' : 'border-input'
                   }`}
                 >
@@ -609,7 +634,7 @@ export default function TransportesCustosPage() {
                 <select
                   value={form.sistemaPreventiva}
                   onChange={(e) => setForm((f) => ({ ...f, sistemaPreventiva: e.target.value }))}
-                  className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
+                  className={`mt-1.5 h-10 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
                     erros && !form.sistemaPreventiva ? 'border-destructive' : 'border-input'
                   }`}
                 >
@@ -621,7 +646,7 @@ export default function TransportesCustosPage() {
                 </select>
               </label>
             ) : null}
-            <div className="sm:col-span-2">
+            <div className="md:col-span-2">
               <Field
                 label="Detalhe / serviço"
                 value={form.detalheDespesa}
@@ -631,7 +656,7 @@ export default function TransportesCustosPage() {
               />
             </div>
             {(ehManutencao || ehPneus) && !editando ? (
-              <p className="text-xs text-muted-foreground sm:col-span-2">
+              <p className="text-xs text-muted-foreground md:col-span-2">
                 {ehBateria
                   ? 'Bateria gera OS e alerta na Preventiva (Elétrica) pela data de validade (vence / próximos 30 dias).'
                   : ehPneus
@@ -678,7 +703,7 @@ export default function TransportesCustosPage() {
               value={form.codigoViagem}
               onChange={(codigoViagem) => setForm((f) => ({ ...f, codigoViagem }))}
             />
-            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+            <label className="flex items-start gap-2 text-sm md:col-span-2">
               <input
                 type="checkbox"
                 className="mt-1"
@@ -709,7 +734,7 @@ export default function TransportesCustosPage() {
                   <select
                     value={form.centroCustoFazendaId}
                     onChange={(e) => setForm((f) => ({ ...f, centroCustoFazendaId: e.target.value }))}
-                    className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
+                    className={`mt-1.5 h-10 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
                       erros && !form.centroCustoFazendaId ? 'border-destructive' : 'border-input'
                     }`}
                   >
@@ -726,7 +751,7 @@ export default function TransportesCustosPage() {
                   <select
                     value={form.safraId}
                     onChange={(e) => setForm((f) => ({ ...f, safraId: e.target.value }))}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
                   >
                     <option value="">Opcional…</option>
                     {safras.map((s) => (
@@ -769,81 +794,89 @@ export default function TransportesCustosPage() {
                 />
               </FormField>
             ) : null}
-            <FormField label="Valor total">
+            <FormField label="Valor (R$)" required>
               <AmountInput
                 value={form.valor}
                 onChange={(valor) => setForm((f) => ({ ...f, valor }))}
               />
             </FormField>
             <Field label="Recibo / NF" value={form.reciboNf} onChange={(reciboNf) => setForm((f) => ({ ...f, reciboNf }))} />
-            <ArquivoLocalField
-              label="Comprovante"
-              pasta="comprovantes"
-              botaoTexto="Anexar comprovante"
-              value={form.comprovante}
-              onChange={(comprovante) => setForm((f) => ({ ...f, comprovante }))}
-              metaDocumentos={() => {
-                const veiculo = veiculos.find((v) => v.placa === form.veiculoPlaca)
-                const descricao =
-                  form.detalheDespesa.trim() ||
-                  form.reciboNf.trim() ||
-                  rotuloCategoriaDespesa(form.categoria) ||
-                  'Comprovante'
-                return {
-                  titulo: `${form.data} · ${form.veiculoPlaca || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
-                  dataEmissao: form.data,
-                  veiculoId: veiculo?.id,
-                  categoria: 'COMPROVANTES',
-                  subcategoria: 'Comprovantes',
-                }
-              }}
-            />
-            <ArquivoLocalField
-              label="Recibo (PDF / foto)"
-              pasta="comprovantes"
-              botaoTexto="Anexar recibo"
-              value={form.reciboArquivo}
-              onChange={(reciboArquivo) => setForm((f) => ({ ...f, reciboArquivo }))}
-              metaDocumentos={() => {
-                const veiculo = veiculos.find((v) => v.placa === form.veiculoPlaca)
-                const descricao =
-                  form.detalheDespesa.trim() ||
-                  form.reciboNf.trim() ||
-                  rotuloCategoriaDespesa(form.categoria) ||
-                  'Recibo'
-                return {
-                  titulo: `${form.data} · ${form.veiculoPlaca || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
-                  dataEmissao: form.data,
-                  veiculoId: veiculo?.id,
-                  categoria: 'COMPROVANTES',
-                  subcategoria: 'Recibos',
-                }
-              }}
-            />
-            <ArquivoLocalField
-              label={ehManutencao || ehPneus ? 'Ordem de serviço' : 'Ordem de serviço (opcional)'}
-              pasta="comprovantes"
-              botaoTexto="Anexar OS"
-              value={form.ordemServicoArquivo}
-              onChange={(ordemServicoArquivo) => setForm((f) => ({ ...f, ordemServicoArquivo }))}
-              metaDocumentos={() => {
-                const veiculo = veiculos.find((v) => v.placa === form.veiculoPlaca)
-                const descricao =
-                  form.detalheDespesa.trim() ||
-                  form.reciboNf.trim() ||
-                  rotuloCategoriaDespesa(form.categoria) ||
-                  'OS'
-                return {
-                  titulo: `OS · ${form.data} · ${form.veiculoPlaca || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
-                  dataEmissao: form.data,
-                  veiculoId: veiculo?.id,
-                  categoria: 'COMPROVANTES',
-                  subcategoria: 'Ordens de serviço',
-                }
-              }}
-            />
+            <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3 md:col-span-2">
+              <div>
+                <p className="text-sm font-bold text-foreground">Anexar documentos</p>
+                <p className="text-xs text-muted-foreground">
+                  PDF ou imagem · vários arquivos por tipo (comprovante, recibo e OS)
+                </p>
+              </div>
+              <ArquivoLocalMultiField
+                label="Comprovante"
+                pasta="comprovantes"
+                botaoTexto="Anexar comprovante"
+                values={form.comprovante}
+                onChange={(comprovante) => setForm((f) => ({ ...f, comprovante }))}
+                metaDocumentos={() => {
+                  const veiculo = veiculos.find((v) => v.placa === form.veiculoPlaca)
+                  const descricao =
+                    form.detalheDespesa.trim() ||
+                    form.reciboNf.trim() ||
+                    rotuloCategoriaDespesa(form.categoria) ||
+                    'Comprovante'
+                  return {
+                    titulo: `${form.data} · ${form.veiculoPlaca || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
+                    dataEmissao: form.data,
+                    veiculoId: veiculo?.id,
+                    categoria: 'COMPROVANTES',
+                    subcategoria: 'Comprovantes',
+                  }
+                }}
+              />
+              <ArquivoLocalMultiField
+                label="Recibo (PDF / foto)"
+                pasta="comprovantes"
+                botaoTexto="Anexar recibo"
+                values={form.reciboArquivo}
+                onChange={(reciboArquivo) => setForm((f) => ({ ...f, reciboArquivo }))}
+                metaDocumentos={() => {
+                  const veiculo = veiculos.find((v) => v.placa === form.veiculoPlaca)
+                  const descricao =
+                    form.detalheDespesa.trim() ||
+                    form.reciboNf.trim() ||
+                    rotuloCategoriaDespesa(form.categoria) ||
+                    'Recibo'
+                  return {
+                    titulo: `${form.data} · ${form.veiculoPlaca || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
+                    dataEmissao: form.data,
+                    veiculoId: veiculo?.id,
+                    categoria: 'COMPROVANTES',
+                    subcategoria: 'Recibos',
+                  }
+                }}
+              />
+              <ArquivoLocalMultiField
+                label={ehManutencao || ehPneus ? 'Ordem de serviço' : 'Ordem de serviço (opcional)'}
+                pasta="comprovantes"
+                botaoTexto="Anexar OS"
+                values={form.ordemServicoArquivo}
+                onChange={(ordemServicoArquivo) => setForm((f) => ({ ...f, ordemServicoArquivo }))}
+                metaDocumentos={() => {
+                  const veiculo = veiculos.find((v) => v.placa === form.veiculoPlaca)
+                  const descricao =
+                    form.detalheDespesa.trim() ||
+                    form.reciboNf.trim() ||
+                    rotuloCategoriaDespesa(form.categoria) ||
+                    'OS'
+                  return {
+                    titulo: `OS · ${form.data} · ${form.veiculoPlaca || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
+                    dataEmissao: form.data,
+                    veiculoId: veiculo?.id,
+                    categoria: 'COMPROVANTES',
+                    subcategoria: 'Ordens de serviço',
+                  }
+                }}
+              />
+            </div>
             {ehDiesel && !editando ? (
-              <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm md:col-span-2">
                 <input
                   type="checkbox"
                   checked={form.tanqueCheio}
@@ -853,11 +886,11 @@ export default function TransportesCustosPage() {
               </label>
             ) : null}
             {ehArla && !editando ? (
-              <p className="text-xs text-muted-foreground sm:col-span-2">
+              <p className="text-xs text-muted-foreground md:col-span-2">
                 Abastecimento de ARLA também será registrado no histórico de abastecimentos e no financeiro.
               </p>
             ) : null}
-            <label className="block sm:col-span-2">
+            <label className="block md:col-span-2">
               <span className="text-sm font-semibold">Pagamento</span>
               <select
                 value={form.statusPagamento}
@@ -867,7 +900,7 @@ export default function TransportesCustosPage() {
                     statusPagamento: e.target.value as StatusPagamentoCusto,
                   }))
                 }
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
               >
                 {STATUS_PAGAMENTO_CUSTO.map((op) => (
                   <option key={op.value} value={op.value}>
@@ -876,7 +909,7 @@ export default function TransportesCustosPage() {
                 ))}
               </select>
             </label>
-          </div>
+          </LancamentoFormGrid>
         </Modal>
       ) : null}
 
@@ -903,8 +936,9 @@ export default function TransportesCustosPage() {
       <CategoriaRapidoModal
         open={modalCategoria}
         onClose={() => setModalCategoria(false)}
+        contaId={contaId}
         onCriado={(item) => {
-          setCategorias(listarCategoriasDespesaTodas())
+          setCategorias(listarCategoriasDespesaTodas(contaId, 'frota'))
           setForm((f) => ({ ...f, categoria: item.value }))
         }}
       />

@@ -6,14 +6,14 @@ import {
   listarMovimentacoesEstoque,
   upsertItemEstoque,
 } from '@/lib/persistencia-modulos'
-import { jsonErro } from '@/lib/api-resposta'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
   const [itens, movimentacoes] = await Promise.all([
     listarItensEstoque(gate.contaId),
-    listarMovimentacoesEstoque(),
+    listarMovimentacoesEstoque(gate.contaId),
   ])
   return Response.json({ itens, movimentacoes })
 }
@@ -42,25 +42,28 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, item })
     }
     if (entidade === 'movimentacao') {
-      const item = await criarMovimentacaoEstoque(dado as Parameters<typeof criarMovimentacaoEstoque>[0])
+      const item = await criarMovimentacaoEstoque({
+        ...(dado as Parameters<typeof criarMovimentacaoEstoque>[0]),
+        contaId: gate.contaId,
+      })
       return Response.json({ ok: true, item })
     }
     return jsonErro(400, 'Entidade desconhecida.')
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return jsonErro(500, mensagem)
+    return respostaDeErro(error, 'Falha ao gravar.')
   }
 }
 
 export async function DELETE(request: Request) {
+  const gate = await exigirSessao()
+  if (!gate.ok) return gate.response
   const url = new URL(request.url)
   const id = url.searchParams.get('id')
   if (!id) return jsonErro(400, 'Informe o id do item.')
   try {
-    await excluirItemEstoque(id)
+    await excluirItemEstoque(id, gate.contaId)
     return Response.json({ ok: true })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return jsonErro(500, mensagem)
+    return respostaDeErro(error, 'Falha ao excluir.')
   }
 }

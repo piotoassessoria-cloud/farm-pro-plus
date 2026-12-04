@@ -35,7 +35,7 @@ export function NotaFiscalForm({ api }: { api: EmissaoNotaApi }) {
     setEditing,
     setDialogOpen,
     menuAberto, setMenuAberto,
-    isSubmitting, aviso,
+    isSubmitting, emitindo, aviso,
     origemDevolucao, notaClonada,
     subtotal, descontoAplicado, total, canSubmit,
     opcoesIe,
@@ -304,10 +304,15 @@ export function NotaFiscalForm({ api }: { api: EmissaoNotaApi }) {
               {menuAberto && (
                 <button
                   type="button"
-                  onClick={() => void salvar('AUTORIZADA')}
-                  className="absolute top-full right-0 z-20 mt-1 w-full rounded-lg bg-card px-4 py-3 text-left text-sm font-semibold text-foreground shadow-lg ring-1 ring-black/10 sm:w-40"
+                  disabled={isSubmitting || emitindo}
+                  onClick={() => {
+                    if (isSubmitting || emitindo) return
+                    setMenuAberto(false)
+                    void salvar('AUTORIZADA')
+                  }}
+                  className="absolute top-full right-0 z-20 mt-1 w-full rounded-lg bg-card px-4 py-3 text-left text-sm font-semibold text-foreground shadow-lg ring-1 ring-black/10 disabled:opacity-50 sm:w-40"
                 >
-                  Emitir nota
+                  {isSubmitting || emitindo ? 'Emitindo…' : 'Emitir nota'}
                 </button>
               )}
             </div>

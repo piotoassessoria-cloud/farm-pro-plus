@@ -60,7 +60,7 @@ export function DtTh({
   return (
     <th
       className={cn(
-        'px-4 py-3 text-xs font-semibold tracking-wider text-slate-600 uppercase',
+        'px-4 py-3 text-xs font-semibold tracking-wider text-slate-500 uppercase',
         align === 'center' && 'text-center',
         align === 'right' && 'text-right',
         align === 'left' && 'text-left',

@@ -4,12 +4,14 @@ import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 type Option = { value: string; label: string }
+type OptionGroup = { label: string; options: Option[] }
 
 export function SelectComMais({
   label,
   value,
   onChange,
   options,
+  groups,
   placeholder = 'Selecione',
   required,
   error,
@@ -21,7 +23,9 @@ export function SelectComMais({
   label?: string
   value: string
   onChange: (value: string) => void
-  options: Option[]
+  options?: Option[]
+  /** Quando informado, renderiza <optgroup> (categorias por módulo). */
+  groups?: OptionGroup[]
   placeholder?: string
   required?: boolean
   error?: boolean
@@ -43,16 +47,26 @@ export function SelectComMais({
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
           className={cn(
-            'h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm font-semibold outline-none focus:border-primary disabled:opacity-60',
+            'h-10 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm font-semibold outline-none focus:border-primary disabled:opacity-60',
             error ? 'border-destructive' : 'border-input',
           )}
         >
           <option value="">{placeholder}</option>
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          {groups?.length
+            ? groups.map((g) => (
+                <optgroup key={g.label} label={g.label}>
+                  {g.options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            : (options || []).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
         </select>
         {onNovo ? (
           <button
@@ -60,7 +74,7 @@ export function SelectComMais({
             aria-label={novoLabel}
             title={novoLabel}
             onClick={onNovo}
-            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-input bg-card text-foreground hover:bg-muted"
+            className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-input bg-card text-foreground hover:bg-muted"
           >
             <Plus className="size-4" />
           </button>

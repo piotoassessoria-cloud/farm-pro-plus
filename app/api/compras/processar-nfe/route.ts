@@ -8,7 +8,8 @@ import {
   type ItemFazendaInput,
   type ItemFrotaInput,
 } from '@/lib/compras-nfe-recebida'
-import { jsonErro } from '@/lib/api-resposta'
+import { prisma } from '@/lib/db'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET(request: Request) {
   const gate = await exigirSessao()
@@ -66,6 +67,14 @@ export async function POST(request: Request) {
       return jsonErro(400, 'Informe notaFiscalId.')
     }
 
+    const notaDaConta = await prisma.notaFiscal.findFirst({
+      where: { id: notaFiscalId, contaId: gate.contaId },
+      select: { id: true },
+    })
+    if (!notaDaConta) {
+      return jsonErro(404, 'Nota não encontrada nesta conta.')
+    }
+
     if (destino === 'FAZENDA') {
       const itens = Array.isArray(corpo.itens) ? (corpo.itens as ItemFazendaInput[]) : []
       const resultado = await processarNfeFazenda({
@@ -108,7 +117,6 @@ export async function POST(request: Request) {
 
     return jsonErro(400, 'Destino inválido. Use FAZENDA, TRANSPORTE ou PESSOAL (ou acao=registrar).')
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao processar NF-e.'
-    return jsonErro(500, mensagem)
+    return respostaDeErro(error, 'Falha ao processar NF-e.')
   }
 }

@@ -26,21 +26,22 @@ export function AppShell({
   }, [pathname])
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-x-hidden lg:flex-row">
-      <div className={chromeClass}>
+    <div className="relative flex min-h-dvh flex-col overflow-x-hidden lg:h-dvh lg:flex-row lg:overflow-hidden">
+      <div className={`shrink-0 ${chromeClass || ''}`}>
         <Suspense
           fallback={
-            <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block" />
+            <aside className="hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block" />
           }
         >
           <AppSidebar open={navAberta} onClose={() => setNavAberta(false)} />
         </Suspense>
       </div>
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        <div className={chromeClass}>
+      {/* Desktop: só esta coluna rola — sidebar fica fixa à esquerda. */}
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden lg:overflow-y-auto">
+        <div className={`sticky top-0 z-20 bg-white ${chromeClass || ''}`}>
           <Suspense
             fallback={
-              <header className="sticky top-0 h-14 border-b border-[#e3e6e4] bg-white sm:h-16" />
+              <header className="h-14 border-b border-[#e3e6e4] bg-white sm:h-16" />
             }
           >
             <AppTopbar onOpenNav={() => setNavAberta(true)} />
@@ -48,7 +49,7 @@ export function AppShell({
           <CertificadoBannerTopo />
           <OperandoComoBarra />
         </div>
-        <div className="min-w-0 flex-1 overflow-x-hidden">{children}</div>
+        <div className="min-w-0 flex-1 overflow-x-hidden pb-20">{children}</div>
       </div>
     </div>
   )
@@ -57,14 +58,14 @@ export function AppShell({
 export function AppShellSkeleton({ hideChromeMobile }: { hideChromeMobile?: boolean }) {
   const chromeClass = hideChromeMobile ? 'hidden sm:block' : undefined
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-x-hidden lg:flex-row">
+    <div className="relative flex min-h-dvh flex-col overflow-x-hidden lg:h-dvh lg:flex-row lg:overflow-hidden">
       <aside
-        className={`sticky top-0 hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block ${chromeClass || ''}`}
+        className={`hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block ${chromeClass || ''}`}
         aria-hidden
       />
-      <div className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden lg:overflow-y-auto">
         <header
-          className={`sticky top-0 h-14 border-b border-[#e3e6e4] bg-white sm:h-16 ${chromeClass || ''}`}
+          className={`h-14 border-b border-[#e3e6e4] bg-white sm:h-16 ${chromeClass || ''}`}
           aria-hidden
         />
         <div className="min-w-0 flex-1" />

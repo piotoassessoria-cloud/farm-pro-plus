@@ -1,17 +1,19 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { GhostButton, PageShell, PageTitle, Panel, PrimaryButton, Toast } from '@/components/cadastro-ui'
 import { CategoriaRapidoModal, EstoqueRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
 import { SelectComMais } from '@/components/select-com-mais'
-import { InputDataBR } from '@/components/padrao'
-import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
+import { InputDataBR, LancamentoFormGrid } from '@/components/padrao'
+import { ArquivoLocalMultiField } from '@/components/transportes/arquivo-local'
+import { buscarSessao } from '@/lib/auth-client'
 import { formatBRL } from '@/lib/invoices'
 import { formatNumeroBr, numeroBr } from '@/lib/plantio'
 import {
+  listarCategoriasDespesaAgrupadas,
   listarCategoriasDespesaTodas,
   STATUS_PAGAMENTO_CUSTO,
   TIPOS_MANUTENCAO,
@@ -49,16 +51,33 @@ export default function CompraAvulsoPage() {
   const [tipoManutencao, setTipoManutencao] = useState('CORRETIVA')
   const [hodometro, setHodometro] = useState('')
   const [codigoViagem, setCodigoViagem] = useState('')
-  const [comprovante, setComprovante] = useState('')
-  const [reciboArquivo, setReciboArquivo] = useState('')
-  const [ordemServicoArquivo, setOrdemServicoArquivo] = useState('')
+  const [comprovante, setComprovante] = useState<string[]>([])
+  const [reciboArquivo, setReciboArquivo] = useState<string[]>([])
+  const [ordemServicoArquivo, setOrdemServicoArquivo] = useState<string[]>([])
   const [statusPagamento, setStatusPagamento] = useState<StatusPagamentoCusto>('A_PAGAR')
   const [modalEstoque, setModalEstoque] = useState(false)
   const [modalVeiculo, setModalVeiculo] = useState(false)
   const [modalCategoria, setModalCategoria] = useState(false)
-  const [categorias, setCategorias] = useState<CategoriaDespesaOpcao[]>(() => listarCategoriasDespesaTodas())
+  const [contaId, setContaId] = useState('default')
+  const [categorias, setCategorias] = useState<CategoriaDespesaOpcao[]>(() =>
+    listarCategoriasDespesaTodas(undefined, 'todas'),
+  )
 
   const avisar = useCallback((text: string) => setToast({ text, tick: Date.now() }), [])
+
+  const categoriasAgrupadas = useMemo(() => {
+    const modulo = destino === 'FAZENDA' ? 'fazenda' : destino === 'TRANSPORTE' ? 'frota' : 'todas'
+    return listarCategoriasDespesaAgrupadas(contaId, modulo)
+  }, [contaId, categorias, destino])
+
+  useEffect(() => {
+    void (async () => {
+      const sessao = await buscarSessao()
+      const cid = sessao?.contaId || 'default'
+      setContaId(cid)
+      setCategorias(listarCategoriasDespesaTodas(cid, 'todas'))
+    })()
+  }, [])
 
   useEffect(() => {
   void (async () => {
@@ -148,9 +167,9 @@ export default function CompraAvulsoPage() {
           codigoViagem: codigoViagem || null,
           tanqueCheio: categoria === 'DIESEL',
           statusPagamento,
-          comprovante: comprovante || null,
-          reciboArquivo: reciboArquivo || null,
-          ordemServicoArquivo: ordemServicoArquivo || null,
+          comprovante: comprovante.length ? comprovante : null,
+          reciboArquivo: reciboArquivo.length ? reciboArquivo : null,
+          ordemServicoArquivo: ordemServicoArquivo.length ? ordemServicoArquivo : null,
         }),
       })
       const json = (await res.json()) as { ok?: boolean; erro?: string }
@@ -305,12 +324,13 @@ export default function CompraAvulsoPage() {
                 />
                 <SelectComMais
                   label="Categoria"
+                  required
                   value={categoria}
                   onChange={(cat) => {
                     setCategoria(cat)
                     if (cat !== 'MILHO') setValorUnitario('')
                   }}
-                  options={categorias}
+                  groups={categoriasAgrupadas.map((g) => ({ label: g.label, options: g.opcoes }))}
                   onNovo={() => setModalCategoria(true)}
                   novoLabel="Cadastrar categoria"
                 />
@@ -346,12 +366,18 @@ export default function CompraAvulsoPage() {
                     onChange={(e) => setCodigoViagem(e.target.value)}
                   />
                 </label>
-                <div className="sm:col-span-2">
-                  <ArquivoLocalField
+                <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-3 sm:col-span-2">
+                  <div>
+                    <p className="text-sm font-bold text-foreground">Anexar documentos</p>
+                    <p className="text-xs text-muted-foreground">
+                      PDF ou imagem · vários arquivos por tipo (comprovante, recibo e OS)
+                    </p>
+                  </div>
+                  <ArquivoLocalMultiField
                     label="Comprovante"
                     pasta="comprovantes"
                     botaoTexto="Anexar comprovante"
-                    value={comprovante}
+                    values={comprovante}
                     onChange={setComprovante}
                     metaDocumentos={() => {
                       const veiculo = veiculos.find((v) => v.placa === placa)
@@ -365,13 +391,11 @@ export default function CompraAvulsoPage() {
                       }
                     }}
                   />
-                </div>
-                <div className="sm:col-span-2">
-                  <ArquivoLocalField
+                  <ArquivoLocalMultiField
                     label="Recibo (PDF / foto)"
                     pasta="comprovantes"
                     botaoTexto="Anexar recibo"
-                    value={reciboArquivo}
+                    values={reciboArquivo}
                     onChange={setReciboArquivo}
                     metaDocumentos={() => {
                       const veiculo = veiculos.find((v) => v.placa === placa)
@@ -385,9 +409,7 @@ export default function CompraAvulsoPage() {
                       }
                     }}
                   />
-                </div>
-                <div className="sm:col-span-2">
-                  <ArquivoLocalField
+                  <ArquivoLocalMultiField
                     label={
                       categoria === 'MANUTENCAO' || categoria === 'PNEUS'
                         ? 'Ordem de serviço'
@@ -395,7 +417,7 @@ export default function CompraAvulsoPage() {
                     }
                     pasta="comprovantes"
                     botaoTexto="Anexar OS"
-                    value={ordemServicoArquivo}
+                    values={ordemServicoArquivo}
                     onChange={setOrdemServicoArquivo}
                     metaDocumentos={() => {
                       const veiculo = veiculos.find((v) => v.placa === placa)
@@ -531,8 +553,9 @@ export default function CompraAvulsoPage() {
       <CategoriaRapidoModal
         open={modalCategoria}
         onClose={() => setModalCategoria(false)}
+        contaId={contaId}
         onCriado={(item) => {
-          setCategorias(listarCategoriasDespesaTodas())
+          setCategorias(listarCategoriasDespesaTodas(contaId, 'todas'))
           setCategoria(item.value)
         }}
       />

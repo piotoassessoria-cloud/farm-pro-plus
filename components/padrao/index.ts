@@ -26,3 +26,10 @@ export { ModalPadrao } from '@/components/padrao/modal-padrao'
 export { InputDataBR } from '@/components/padrao/input-data-br'
 export { InputMoedaBR } from '@/components/padrao/input-moeda-br'
 export { InputDocumentoBR, type DocumentoBrMode } from '@/components/padrao/input-documento-br'
+export {
+  LancamentoFormGrid,
+  TH_LANCAMENTO,
+  TD_LANCAMENTO,
+  TD_LANCAMENTO_NUM,
+  TD_LANCAMENTO_ACOES,
+} from '@/components/padrao/lancamento-form'

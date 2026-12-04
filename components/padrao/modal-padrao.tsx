@@ -57,7 +57,7 @@ export function ModalPadrao({
         </>
       }
     >
-      <div className="max-h-[80vh] overflow-y-auto">{children}</div>
+      {children}
     </ModalContainer>
   )
 }

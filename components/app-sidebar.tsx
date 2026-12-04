@@ -192,7 +192,7 @@ function AppSidebarNav({ open, onClose }: { open?: boolean; onClose?: () => void
     <>
       {/* Desktop ≥ lg: sidebar permanente */}
       <aside
-        className="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 flex-col overflow-x-hidden border-r border-[#1E3A5F] bg-[#0F2537] text-white lg:flex"
+        className="z-30 hidden h-dvh w-56 shrink-0 flex-col overflow-x-hidden overflow-y-auto border-r border-[#1E3A5F] bg-[#0F2537] text-white lg:flex"
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
         <Link
@@ -250,7 +250,7 @@ function AppSidebarNav({ open, onClose }: { open?: boolean; onClose?: () => void
 function SidebarShell() {
   return (
     <aside
-      className="sticky top-0 z-30 hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block"
+      className="z-30 hidden h-dvh w-56 shrink-0 border-r border-[#1E3A5F] bg-[#0F2537] lg:block"
       style={{ paddingTop: 'env(safe-area-inset-top)' }}
     />
   )

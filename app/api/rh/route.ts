@@ -8,14 +8,14 @@ import {
   upsertFuncionario,
 } from '@/lib/persistencia-modulos'
 import { metricasRh, type ApontamentoDto, type FuncionarioDto } from '@/lib/rh'
-import { jsonErro } from '@/lib/api-resposta'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
   const [funcionarios, apontamentos] = await Promise.all([
     listarFuncionarios(gate.contaId),
-    listarApontamentos(),
+    listarApontamentos(gate.contaId),
   ])
   const funcs: FuncionarioDto[] = funcionarios.map((f) => ({
     id: f.id,
@@ -44,6 +44,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const gate = await exigirSessao()
+  if (!gate.ok) return gate.response
   let corpo: { entidade?: string; dado?: Record<string, unknown> }
   try {
     corpo = (await request.json()) as { entidade?: string; dado?: Record<string, unknown> }
@@ -57,21 +59,28 @@ export async function POST(request: Request) {
   }
   try {
     if (entidade === 'funcionario') {
-      const item = await upsertFuncionario(dado as Parameters<typeof upsertFuncionario>[0])
+      const item = await upsertFuncionario({
+        ...(dado as Parameters<typeof upsertFuncionario>[0]),
+        contaId: gate.contaId,
+      })
       return Response.json({ ok: true, item })
     }
     if (entidade === 'apontamento') {
-      const item = await upsertApontamento(dado as Parameters<typeof upsertApontamento>[0])
+      const item = await upsertApontamento({
+        ...(dado as Parameters<typeof upsertApontamento>[0]),
+        contaId: gate.contaId,
+      })
       return Response.json({ ok: true, item })
     }
     return jsonErro(400, 'Entidade desconhecida.')
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao gravar.'
-    return jsonErro(500, mensagem)
+    return respostaDeErro(error, 'Falha ao gravar.')
   }
 }
 
 export async function DELETE(request: Request) {
+  const gate = await exigirSessao()
+  if (!gate.ok) return gate.response
   const { searchParams } = new URL(request.url)
   const entidade = searchParams.get('entidade')
   const id = searchParams.get('id')
@@ -80,16 +89,15 @@ export async function DELETE(request: Request) {
   }
   try {
     if (entidade === 'funcionario') {
-      await excluirFuncionario(id)
+      await excluirFuncionario(id, gate.contaId)
       return Response.json({ ok: true })
     }
     if (entidade === 'apontamento') {
-      await excluirApontamento(id)
+      await excluirApontamento(id, gate.contaId)
       return Response.json({ ok: true })
     }
     return jsonErro(400, 'Entidade desconhecida.')
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha ao excluir.'
-    return jsonErro(500, mensagem)
+    return respostaDeErro(error, 'Falha ao excluir.')
   }
 }

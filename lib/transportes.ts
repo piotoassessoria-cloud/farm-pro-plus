@@ -77,7 +77,7 @@ export type ManutencaoDto = {
   proximaRevisaoKm: number | null
   proximaRevisaoData?: string | null
   status: string
-  anexoArquivo?: string | null
+  anexoArquivo?: string[]
   veiculo?: VeiculoDto
 }
 
@@ -311,9 +311,10 @@ export type DespesaTransporteDto = {
   veiculoPlaca: string
   motoristaId: string | null
   motoristaNome: string | null
-  comprovante: string | null
-  reciboArquivo?: string | null
-  ordemServicoArquivo?: string | null
+  /** Caminhos (legado: 1 string no banco; atual: JSON array). */
+  comprovante: string[]
+  reciboArquivo?: string[]
+  ordemServicoArquivo?: string[]
   reciboNf: string | null
   categoria: string
   tipoManutencao: string | null
@@ -469,20 +470,50 @@ export type DashboardTransportesDto = {
   alertasAet: number
 }
 
-export const CATEGORIAS_DESPESA_TRANSPORTE = [
+/** Grupos lógicos de categoria de lançamento (UI). */
+export type GrupoCategoriaLancamento = 'FROTA' | 'OPERACAO' | 'ADMIN' | 'FAZENDA'
+
+export const GRUPOS_CATEGORIA_LANCAMENTO: { id: GrupoCategoriaLancamento; label: string }[] = [
+  { id: 'FROTA', label: 'Frota' },
+  { id: 'OPERACAO', label: 'Operação / Motoristas' },
+  { id: 'ADMIN', label: 'Administrativo / Impostos' },
+  { id: 'FAZENDA', label: 'Fazenda / Insumos' },
+]
+
+/** Frota — combustível, manutenção e ativos da frota. */
+export const CATEGORIAS_DESPESA_FROTA = [
   { value: 'DIESEL', label: 'Diesel' },
   { value: 'ARLA', label: 'ARLA' },
   { value: 'MANUTENCAO', label: 'Manutenção' },
   { value: 'PNEUS', label: 'Pneus' },
   { value: 'RODAGEM', label: 'Rodagem' },
   { value: 'SEGUROS', label: 'Seguros' },
+  { value: 'INVESTIMENTO', label: 'Investimento' },
+] as const
+
+/** Operação / motoristas. */
+export const CATEGORIAS_DESPESA_OPERACAO = [
   { value: 'FOLHA', label: 'Folha' },
-  { value: 'IMPOSTOS', label: 'Impostos' },
   { value: 'COMISSOES', label: 'Comissões' },
   { value: 'ADIANTAMENTO_VALE', label: 'Adiantamento / Vale motorista' },
   { value: 'DIARIA_VIAGEM', label: 'Diária de viagem' },
-  { value: 'INVESTIMENTO', label: 'Investimento' },
+] as const
+
+/** Administrativo / impostos. */
+export const CATEGORIAS_DESPESA_ADMIN = [
+  { value: 'IMPOSTOS', label: 'Impostos' },
+] as const
+
+/** Fazenda / insumos (Compras e Plantio) — não misturar na lista padrão de frota. */
+export const CATEGORIAS_DESPESA_FAZENDA = [
   { value: 'MILHO', label: 'Milho (compra)' },
+] as const
+
+/** Lista padrão de Transportes/Custos (Frota + Operação + Admin). Sem commodities agrícolas. */
+export const CATEGORIAS_DESPESA_TRANSPORTE = [
+  ...CATEGORIAS_DESPESA_FROTA,
+  ...CATEGORIAS_DESPESA_OPERACAO,
+  ...CATEGORIAS_DESPESA_ADMIN,
 ] as const
 
 export const SISTEMAS_PREVENTIVA = [
@@ -496,7 +527,7 @@ export const SISTEMAS_PREVENTIVA = [
   { value: 'ELETRICA', label: 'Elétrica' },
 ] as const
 
-export type CategoriaDespesaOpcao = { value: string; label: string }
+export type CategoriaDespesaOpcao = { value: string; label: string; grupo?: GrupoCategoriaLancamento }
 
 const KEY_CATEGORIAS_EXTRA = 'farmpro_categorias_despesa_extra'
 const KEY_CATEGORIAS_EXTRA_LEGADO = 'agronota_categorias_despesa_extra'
@@ -511,44 +542,97 @@ function slugCategoria(nome: string) {
   return (base || 'OUTROS').slice(0, 40)
 }
 
-export function listarCategoriasDespesaExtras(): CategoriaDespesaOpcao[] {
+function chaveExtrasConta(contaId?: string | null) {
+  const cid = String(contaId || 'default').trim() || 'default'
+  return `${KEY_CATEGORIAS_EXTRA}:${cid}`
+}
+
+function lerExtrasRaw(chave: string): CategoriaDespesaOpcao[] {
   if (typeof window === 'undefined') return []
   try {
-    let raw = window.localStorage.getItem(KEY_CATEGORIAS_EXTRA)
-    if (!raw) {
-      raw = window.localStorage.getItem(KEY_CATEGORIAS_EXTRA_LEGADO)
-      if (raw) {
-        window.localStorage.setItem(KEY_CATEGORIAS_EXTRA, raw)
-        try {
-          window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA_LEGADO)
-        } catch {
-          /* ignore */
-        }
-      }
-    }
+    const raw = window.localStorage.getItem(chave)
     if (!raw) return []
     const parsed = JSON.parse(raw) as unknown
     if (!Array.isArray(parsed)) return []
     return parsed
-      .filter((item): item is CategoriaDespesaOpcao => Boolean(item && typeof item === 'object' && 'value' in item && 'label' in item))
+      .filter((item): item is CategoriaDespesaOpcao =>
+        Boolean(item && typeof item === 'object' && 'value' in item && 'label' in item),
+      )
       .map((item) => ({ value: String(item.value), label: String(item.label) }))
   } catch {
     return []
   }
 }
 
-export function salvarCategoriaDespesaExtra(nome: string): CategoriaDespesaOpcao {
+function dedupeCategorias(lista: CategoriaDespesaOpcao[]): CategoriaDespesaOpcao[] {
+  const visto = new Set<string>()
+  const out: CategoriaDespesaOpcao[] = []
+  for (const item of lista) {
+    const value = String(item.value || '').trim()
+    const label = String(item.label || '').trim()
+    if (!value || !label) continue
+    const chave = `${value.toUpperCase()}|${label.toLowerCase()}`
+    if (visto.has(chave) || visto.has(value.toUpperCase())) continue
+    visto.add(chave)
+    visto.add(value.toUpperCase())
+    out.push({ value, label, grupo: item.grupo })
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }))
+}
+
+/** Categorias personalizadas da conta ativa (+ legado global migrado). */
+export function listarCategoriasDespesaExtras(contaId?: string | null): CategoriaDespesaOpcao[] {
+  if (typeof window === 'undefined') return []
+  const chave = chaveExtrasConta(contaId)
+  let lista = lerExtrasRaw(chave)
+
+  // Migra legado global → conta ativa (uma vez).
+  let legado = lerExtrasRaw(KEY_CATEGORIAS_EXTRA)
+  if (legado.length === 0) {
+    legado = lerExtrasRaw(KEY_CATEGORIAS_EXTRA_LEGADO)
+  }
+  if (legado.length > 0) {
+    const mesclado = dedupeCategorias([...lista, ...legado])
+    window.localStorage.setItem(chave, JSON.stringify(mesclado))
+    try {
+      window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA)
+      window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA_LEGADO)
+    } catch {
+      /* ignore */
+    }
+    lista = mesclado
+  }
+
+  return dedupeCategorias(lista)
+}
+
+export function salvarCategoriaDespesaExtra(
+  nome: string,
+  contaId?: string | null,
+): CategoriaDespesaOpcao {
   const label = nome.trim()
   if (!label) throw new Error('Informe o nome da categoria.')
   const value = slugCategoria(label)
-  const atual = listarCategoriasDespesaExtras()
-  const existenteFixo = CATEGORIAS_DESPESA_TRANSPORTE.find((c) => c.value === value || c.label.toLowerCase() === label.toLowerCase())
+  const fixas = [
+    ...CATEGORIAS_DESPESA_TRANSPORTE,
+    ...CATEGORIAS_DESPESA_FAZENDA,
+  ]
+  const existenteFixo = fixas.find(
+    (c) => c.value === value || c.label.toLowerCase() === label.toLowerCase(),
+  )
   if (existenteFixo) return { value: existenteFixo.value, label: existenteFixo.label }
-  const existenteExtra = atual.find((c) => c.value === value || c.label.toLowerCase() === label.toLowerCase())
+
+  const atual = listarCategoriasDespesaExtras(contaId)
+  const existenteExtra = atual.find(
+    (c) => c.value === value || c.label.toLowerCase() === label.toLowerCase(),
+  )
   if (existenteExtra) return existenteExtra
+
   const novo = { value, label }
-  window.localStorage.setItem(KEY_CATEGORIAS_EXTRA, JSON.stringify([novo, ...atual]))
+  const proximo = dedupeCategorias([novo, ...atual])
+  window.localStorage.setItem(chaveExtrasConta(contaId), JSON.stringify(proximo))
   try {
+    window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA)
     window.localStorage.removeItem(KEY_CATEGORIAS_EXTRA_LEGADO)
   } catch {
     /* ignore */
@@ -556,17 +640,74 @@ export function salvarCategoriaDespesaExtra(nome: string): CategoriaDespesaOpcao
   return novo
 }
 
-export function listarCategoriasDespesaTodas(): CategoriaDespesaOpcao[] {
-  const fixas = CATEGORIAS_DESPESA_TRANSPORTE.map((c) => ({ value: c.value, label: c.label }))
-  const extras = listarCategoriasDespesaExtras().filter((e) => !fixas.some((f) => f.value === e.value))
-  return [...fixas, ...extras]
+export type ModuloCategoriasLancamento = 'frota' | 'fazenda' | 'todas'
+
+function fixasPorModulo(modulo: ModuloCategoriasLancamento): CategoriaDespesaOpcao[] {
+  if (modulo === 'fazenda') {
+    return CATEGORIAS_DESPESA_FAZENDA.map((c) => ({ ...c, grupo: 'FAZENDA' as const }))
+  }
+  if (modulo === 'todas') {
+    return [
+      ...CATEGORIAS_DESPESA_FROTA.map((c) => ({ ...c, grupo: 'FROTA' as const })),
+      ...CATEGORIAS_DESPESA_OPERACAO.map((c) => ({ ...c, grupo: 'OPERACAO' as const })),
+      ...CATEGORIAS_DESPESA_ADMIN.map((c) => ({ ...c, grupo: 'ADMIN' as const })),
+      ...CATEGORIAS_DESPESA_FAZENDA.map((c) => ({ ...c, grupo: 'FAZENDA' as const })),
+    ]
+  }
+  return [
+    ...CATEGORIAS_DESPESA_FROTA.map((c) => ({ ...c, grupo: 'FROTA' as const })),
+    ...CATEGORIAS_DESPESA_OPERACAO.map((c) => ({ ...c, grupo: 'OPERACAO' as const })),
+    ...CATEGORIAS_DESPESA_ADMIN.map((c) => ({ ...c, grupo: 'ADMIN' as const })),
+  ]
 }
 
-export function rotuloCategoriaDespesa(categoria: string) {
+export function listarCategoriasDespesaTodas(
+  contaId?: string | null,
+  modulo: ModuloCategoriasLancamento = 'frota',
+): CategoriaDespesaOpcao[] {
+  const fixas = fixasPorModulo(modulo)
+  const extras = listarCategoriasDespesaExtras(contaId).filter(
+    (e) => !fixas.some((f) => f.value === e.value),
+  )
+  return [...fixas, ...dedupeCategorias(extras)]
+}
+
+/** Opções agrupadas para <select> com <optgroup>. */
+export function listarCategoriasDespesaAgrupadas(
+  contaId?: string | null,
+  modulo: ModuloCategoriasLancamento = 'frota',
+): { grupo: GrupoCategoriaLancamento; label: string; opcoes: CategoriaDespesaOpcao[] }[] {
+  const todas = listarCategoriasDespesaTodas(contaId, modulo)
+  const porGrupo = new Map<GrupoCategoriaLancamento | 'EXTRA', CategoriaDespesaOpcao[]>()
+  for (const op of todas) {
+    const g = op.grupo || 'EXTRA'
+    const lista = porGrupo.get(g) || []
+    lista.push(op)
+    porGrupo.set(g, lista)
+  }
+  const saida: { grupo: GrupoCategoriaLancamento; label: string; opcoes: CategoriaDespesaOpcao[] }[] = []
+  for (const g of GRUPOS_CATEGORIA_LANCAMENTO) {
+    const opcoes = porGrupo.get(g.id)
+    if (opcoes?.length) saida.push({ grupo: g.id, label: g.label, opcoes })
+  }
+  const extras = porGrupo.get('EXTRA')
+  if (extras?.length) {
+    saida.push({
+      grupo: modulo === 'fazenda' ? 'FAZENDA' : 'FROTA',
+      label: 'Personalizadas',
+      opcoes: extras,
+    })
+  }
+  return saida
+}
+
+export function rotuloCategoriaDespesa(categoria: string, contaId?: string | null) {
   if (categoria === 'DIESEL_S10') return 'Diesel'
-  const fixa = CATEGORIAS_DESPESA_TRANSPORTE.find((item) => item.value === categoria)
+  const fixa = [...CATEGORIAS_DESPESA_TRANSPORTE, ...CATEGORIAS_DESPESA_FAZENDA].find(
+    (item) => item.value === categoria,
+  )
   if (fixa) return fixa.label
-  const extra = listarCategoriasDespesaExtras().find((item) => item.value === categoria)
+  const extra = listarCategoriasDespesaExtras(contaId).find((item) => item.value === categoria)
   return extra?.label ?? categoria
 }
 

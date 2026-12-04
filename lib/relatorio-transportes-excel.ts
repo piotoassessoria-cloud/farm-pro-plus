@@ -22,9 +22,25 @@ function placaNorm(placa?: string | null) {
   return (placa || '').replace(/\s/g, '').toUpperCase()
 }
 
-function nomeArquivo(caminho?: string | null) {
+function nomeArquivo(caminho?: string | string[] | null) {
   if (!caminho) return ''
-  return path.basename(String(caminho).replace(/\\/g, '/'))
+  const lista = Array.isArray(caminho)
+    ? caminho
+    : (() => {
+        const texto = String(caminho).trim()
+        if (!texto) return [] as string[]
+        try {
+          const parsed = JSON.parse(texto) as unknown
+          if (Array.isArray(parsed)) return parsed.map((p) => String(p || '').trim()).filter(Boolean)
+        } catch {
+          /* legado */
+        }
+        return [texto]
+      })()
+  return lista
+    .map((c) => path.basename(String(c).replace(/\\/g, '/')))
+    .filter(Boolean)
+    .join('; ')
 }
 
 function dataPlanilha(valor: Date | string) {

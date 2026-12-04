@@ -155,9 +155,9 @@ export async function processarAvulsoTransporte(input: {
   codigoViagem?: string | null
   tanqueCheio?: boolean
   statusPagamento?: string | null
-  comprovante?: string | null
-  reciboArquivo?: string | null
-  ordemServicoArquivo?: string | null
+  comprovante?: string | string[] | null
+  reciboArquivo?: string | string[] | null
+  ordemServicoArquivo?: string | string[] | null
   reciboNf?: string | null
 }) {
   const contaId = String(input.contaId || '').trim()

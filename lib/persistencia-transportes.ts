@@ -413,11 +413,15 @@ export async function upsertAbastecimento(dado: {
 // ——— Manutenções ———
 
 export async function listarManutencoes(contaId?: string) {
-  return prisma.manutencaoVeiculo.findMany({
+  const itens = await prisma.manutencaoVeiculo.findMany({
     where: contaId ? { veiculo: { contaId } } : undefined,
     orderBy: { data: 'desc' },
     include: { veiculo: true },
   })
+  return itens.map((m) => ({
+    ...m,
+    anexoArquivo: parseListaArquivos(m.anexoArquivo),
+  }))
 }
 
 export async function upsertManutencao(dado: {
@@ -432,7 +436,7 @@ export async function upsertManutencao(dado: {
   proximaRevisaoKm?: number | null
   proximaRevisaoData?: string | Date | null
   status?: string
-  anexoArquivo?: string | null
+  anexoArquivo?: string | string[] | null
   contaId?: string
 }) {
   const id = dado.id || idNovo()
@@ -446,31 +450,34 @@ export async function upsertManutencao(dado: {
   })
   if (!veiculoOk) throw new Error('Veículo não encontrado nesta conta.')
 
-  let anexoPath = dado.anexoArquivo ? String(dado.anexoArquivo).trim() : null
-  if (anexoPath) {
+  const anexosEntrada = parseListaArquivosFlex(dado.anexoArquivo)
+  const anexosEspelhados: string[] = []
+  const dataIso =
+    typeof dado.data === 'string'
+      ? dado.data.slice(0, 10)
+      : dado.data instanceof Date
+        ? paraInputDate(dado.data) || hojeInputDate()
+        : hojeInputDate()
+  for (const caminho of anexosEntrada) {
+    let pathAtual = caminho
     try {
-      const veiculoMeta = veiculoOk
-      const dataIso =
-        typeof dado.data === 'string'
-          ? dado.data.slice(0, 10)
-          : dado.data instanceof Date
-            ? paraInputDate(dado.data) || hojeInputDate()
-            : hojeInputDate()
       const { garantirDocumentoComprovante } = await import('@/lib/documentos')
       const doc = await garantirDocumentoComprovante({
-        caminhoOrigem: anexoPath,
-        titulo: `OS · ${dataIso} · ${veiculoMeta?.placa || 'SEM-PLACA'} · ${dado.descricao}`.slice(0, 180),
+        caminhoOrigem: pathAtual,
+        titulo: `OS · ${dataIso} · ${veiculoOk.placa || 'SEM-PLACA'} · ${dado.descricao}`.slice(0, 180),
         dataEmissao: dataIso,
         veiculoId: dado.veiculoId,
-        veiculoPlaca: veiculoMeta?.placa,
-        contaId: veiculoMeta?.contaId,
+        veiculoPlaca: veiculoOk.placa,
+        contaId: veiculoOk.contaId,
         subcategoria: 'Ordens de serviço',
       })
-      if (doc?.caminhoArquivo) anexoPath = doc.caminhoArquivo
+      if (doc?.caminhoArquivo) pathAtual = doc.caminhoArquivo
     } catch {
       // mantém caminho original
     }
+    if (pathAtual) anexosEspelhados.push(pathAtual)
   }
+  const anexoPath = anexosEspelhados.length ? serializarListaArquivos(anexosEspelhados) : null
 
   const tipoUp = String(dado.tipo || '').toUpperCase()
   const ehBateria = tipoUp === 'BATERIA'
@@ -957,7 +964,7 @@ export async function excluirReceitaFrete(id: string, contaId?: string) {
     const deleted = await tx.viagemFrete.delete({ where: { id } })
     return deleted
   }).then(async (deleted) => {
-    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, id)
+    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_FRETE, id, contaId || deleted.contaId)
     return deleted
   })
 }
@@ -1006,6 +1013,9 @@ export async function listarDespesasTransporte(filtro?: {
   )
   return itens.map((d) => ({
     ...d,
+    comprovante: parseListaArquivos(d.comprovante),
+    reciboArquivo: parseListaArquivos(d.reciboArquivo),
+    ordemServicoArquivo: parseListaArquivos(d.ordemServicoArquivo),
     tanqueCheio: tanquePorDespesa.has(d.id)
       ? Boolean(tanquePorDespesa.get(d.id))
       : ehCategoriaDiesel(d.categoria)
@@ -1025,9 +1035,9 @@ export async function upsertDespesaTransporte(dado: {
   veiculoPlaca: string
   motoristaId?: string | null
   motoristaNome?: string | null
-  comprovante?: string | null
-  reciboArquivo?: string | null
-  ordemServicoArquivo?: string | null
+  comprovante?: string | string[] | null
+  reciboArquivo?: string | string[] | null
+  ordemServicoArquivo?: string | string[] | null
   reciboNf?: string | null
   categoria: string
   tipoManutencao?: string | null
@@ -1123,9 +1133,24 @@ export async function upsertDespesaTransporte(dado: {
     return pathAtual
   }
 
-  const comprovantePath = await espelharAnexo(dado.comprovante, 'Comprovantes')
-  const reciboArquivoPath = await espelharAnexo(dado.reciboArquivo, 'Recibos')
-  const ordemServicoPath = await espelharAnexo(dado.ordemServicoArquivo, 'Ordens de serviço', 'OS · ')
+  async function espelharAnexos(
+    valor: string | string[] | null | undefined,
+    subcategoria: string,
+    prefixoTitulo = '',
+  ) {
+    const lista = parseListaArquivosFlex(valor)
+    if (!lista.length) return null
+    const espelhados: string[] = []
+    for (const caminho of lista) {
+      const pathAtual = await espelharAnexo(caminho, subcategoria, prefixoTitulo)
+      if (pathAtual) espelhados.push(pathAtual)
+    }
+    return espelhados.length ? serializarListaArquivos(espelhados) : null
+  }
+
+  const comprovantePath = await espelharAnexos(dado.comprovante, 'Comprovantes')
+  const reciboArquivoPath = await espelharAnexos(dado.reciboArquivo, 'Recibos')
+  const ordemServicoPath = await espelharAnexos(dado.ordemServicoArquivo, 'Ordens de serviço', 'OS · ')
 
   let notaFiscalId = dado.notaFiscalId ? String(dado.notaFiscalId) : null
   let chaveAcessoNfe = dado.chaveAcessoNfe
@@ -1425,10 +1450,11 @@ export async function excluirDespesaTransporte(id: string, contaId?: string) {
     await limparEspelhosDespesa(tx, id, contaId || existente.contaId)
     return tx.despesaTransporte.delete({ where: { id } })
   }).then(async (deleted) => {
-    await cancelarItemFolhaPorOrigem(ORIGEM_VALE_MOTORISTA, id)
-    await cancelarItemFolhaPorOrigem(ORIGEM_DIARIA_VIAGEM, id)
-    await cancelarItemFolhaPorOrigem(ORIGEM_FOLHA_DESPESA, id)
-    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_DESPESA, id)
+    const conta = contaId || deleted.contaId
+    await cancelarItemFolhaPorOrigem(ORIGEM_VALE_MOTORISTA, id, conta)
+    await cancelarItemFolhaPorOrigem(ORIGEM_DIARIA_VIAGEM, id, conta)
+    await cancelarItemFolhaPorOrigem(ORIGEM_FOLHA_DESPESA, id, conta)
+    await cancelarItemFolhaPorOrigem(ORIGEM_COMISSAO_DESPESA, id, conta)
     return deleted
   })
 }

@@ -15,8 +15,14 @@ import {
   RowIconActions,
   Toast,
 } from '@/components/cadastro-ui'
-import { InputDataBR } from '@/components/padrao'
-import { ArquivoLocalField } from '@/components/transportes/arquivo-local'
+import {
+  InputDataBR,
+  TD_LANCAMENTO,
+  TD_LANCAMENTO_ACOES,
+  TD_LANCAMENTO_NUM,
+  TH_LANCAMENTO,
+} from '@/components/padrao'
+import { ArquivoLocalMultiField, listaArquivosValor } from '@/components/transportes/arquivo-local'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
 import { mensagemDePayload, mensagemErroResposta } from '@/lib/api-cliente'
@@ -61,7 +67,7 @@ function formCorrVazio() {
     proximaRevisaoKm: '',
     proximaRevisaoData: '',
     status: 'CONCLUIDA',
-    anexoArquivo: '',
+    anexoArquivo: [] as string[],
   }
 }
 
@@ -232,7 +238,7 @@ function ManutencaoConteudo() {
         proximaRevisaoKm: item.proximaRevisaoKm != null ? String(item.proximaRevisaoKm) : '',
         proximaRevisaoData: item.proximaRevisaoData ? paraInputDate(item.proximaRevisaoData) : '',
         status: item.status || 'CONCLUIDA',
-        anexoArquivo: item.anexoArquivo || '',
+        anexoArquivo: listaArquivosValor(item.anexoArquivo),
       })
     } else {
       const veiculo = veiculos.find((v) => v.id === filtroVeiculo) || veiculos[0]
@@ -323,7 +329,7 @@ function ManutencaoConteudo() {
             ? formCorr.proximaRevisaoData || null
             : null,
           status: formCorr.status,
-          anexoArquivo: formCorr.anexoArquivo || null,
+          anexoArquivo: formCorr.anexoArquivo.length ? formCorr.anexoArquivo : null,
         }),
       })
       const dado = (await res.json()) as { ok?: boolean; erro?: string }
@@ -469,7 +475,7 @@ function ManutencaoConteudo() {
                 <select
                   value={filtroSistema}
                   onChange={(e) => setFiltroSistema(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
                 >
                   <option value="">Todos</option>
                   {SISTEMAS_PREVENTIVA.map((s) => (
@@ -484,7 +490,7 @@ function ManutencaoConteudo() {
                 <select
                   value={filtroPlaca}
                   onChange={(e) => setFiltroPlaca(e.target.value)}
-                  className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                  className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
                 >
                   <option value="">Todas</option>
                   {veiculos.map((v) => (
@@ -651,7 +657,7 @@ function ManutencaoConteudo() {
                 <select
                   value={filtroVeiculo}
                   onChange={(event) => setFiltroVeiculo(event.target.value)}
-                  className="h-11 rounded-lg border border-input bg-card px-3 text-sm font-semibold outline-none focus:border-primary"
+                  className="h-10 rounded-lg border border-input bg-card px-3 text-sm font-semibold outline-none focus:border-primary"
                 >
                   <option value="">Todos os veículos</option>
                   {veiculos.map((item) => (
@@ -685,52 +691,59 @@ function ManutencaoConteudo() {
               <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b border-border text-muted-foreground">
-                      <th className="px-2 py-2 font-semibold">Data</th>
-                      <th className="px-2 py-2 font-semibold">Veículo</th>
-                      <th className="px-2 py-2 font-semibold">Tipo</th>
-                      <th className="px-2 py-2 font-semibold">Descrição</th>
-                      <th className="px-2 py-2 font-semibold">Valor</th>
-                      <th className="px-2 py-2 font-semibold">Próx. KM / validade</th>
-                      <th className="px-2 py-2 font-semibold">Anexo</th>
-                      <th className="px-2 py-2 font-semibold">Ações</th>
+                    <tr className="border-b border-slate-200">
+                      <th className={TH_LANCAMENTO}>Data</th>
+                      <th className={TH_LANCAMENTO}>Veículo</th>
+                      <th className={TH_LANCAMENTO}>Tipo</th>
+                      <th className={TH_LANCAMENTO}>Descrição</th>
+                      <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
+                      <th className={`${TH_LANCAMENTO} text-right`}>Próx. KM / validade</th>
+                      <th className={TH_LANCAMENTO}>Anexo</th>
+                      <th className={`${TH_LANCAMENTO} text-right`}>Ações</th>
                     </tr>
                   </thead>
                   <tbody>
                     {listaCorr.map((item) => (
-                      <tr key={item.id} className="border-b border-border/70">
-                        <td className="px-2 py-3">{formatDataBr(item.data)}</td>
-                        <td className="px-2 py-3 font-semibold">{item.veiculo?.placa || '—'}</td>
-                        <td className="px-2 py-3">
+                      <tr key={item.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
+                        <td className={TD_LANCAMENTO}>{formatDataBr(item.data)}</td>
+                        <td className={`${TD_LANCAMENTO} font-semibold`}>{item.veiculo?.placa || '—'}</td>
+                        <td className={TD_LANCAMENTO}>
                           {TIPOS_MANUTENCAO.find((t) => t.value === item.tipo)?.label || item.tipo}
                         </td>
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO}>
                           {item.descricao}
                           {item.oficina ? <div className="text-muted-foreground">{item.oficina}</div> : null}
                         </td>
-                        <td className="px-2 py-3">{formatBRL(item.valor)}</td>
-                        <td className="px-2 py-3">
+                        <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>{formatBRL(item.valor)}</td>
+                        <td className={TD_LANCAMENTO_NUM}>
                           {item.proximaRevisaoData
                             ? formatDataBr(item.proximaRevisaoData)
                             : item.proximaRevisaoKm != null
                               ? `${item.proximaRevisaoKm.toLocaleString('pt-BR')} km`
                               : '—'}
                         </td>
-                        <td className="px-2 py-3">
-                          {item.anexoArquivo ? (
-                            <a
-                              href={item.anexoArquivo}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="text-sm font-semibold text-primary hover:underline"
-                            >
-                              Abrir
-                            </a>
-                          ) : (
-                            '—'
-                          )}
+                        <td className={TD_LANCAMENTO}>
+                          {(() => {
+                            const anexos = listaArquivosValor(item.anexoArquivo)
+                            if (!anexos.length) return '—'
+                            return (
+                              <div className="flex flex-wrap gap-2">
+                                {anexos.map((href, i) => (
+                                  <a
+                                    key={`${href}-${i}`}
+                                    href={href}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-sm font-semibold text-primary hover:underline"
+                                  >
+                                    {anexos.length > 1 ? `Abrir ${i + 1}` : 'Abrir'}
+                                  </a>
+                                ))}
+                              </div>
+                            )
+                          })()}
                         </td>
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO_ACOES}>
                           <RowIconActions
                             onEdit={() => abrirCorr(item)}
                             onDelete={() => void excluirCorr(item.id)}
@@ -775,7 +788,7 @@ function ManutencaoConteudo() {
               <select
                 value={formPrev.sistema}
                 onChange={(e) => setFormPrev((f) => ({ ...f, sistema: e.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
               >
                 {SISTEMAS_PREVENTIVA.map((s) => (
                   <option key={s.value} value={s.value}>
@@ -798,7 +811,7 @@ function ManutencaoConteudo() {
                     hodometro: v ? String(v.hodometroAtual || '') : f.hodometro,
                   }))
                 }}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
               >
                 <option value="">Selecione</option>
                 {veiculos.map((v) => (
@@ -878,7 +891,7 @@ function ManutencaoConteudo() {
                     hodometro: veiculo ? String(veiculo.hodometroAtual || '') : a.hodometro,
                   }))
                 }}
-                className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:border-primary ${
+                className={`mt-1.5 h-10 w-full rounded-lg border bg-card px-3 text-sm outline-none focus:border-primary ${
                   erros && !formCorr.veiculoId ? 'border-destructive' : 'border-input'
                 }`}
               >
@@ -902,7 +915,7 @@ function ManutencaoConteudo() {
                     proximaRevisaoKm: ehManutencaoPorValidade(tipo) ? '' : a.proximaRevisaoKm,
                   }))
                 }}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm outline-none focus:border-primary"
               >
                 {TIPOS_MANUTENCAO.map((item) => (
                   <option key={item.value} value={item.value}>
@@ -966,24 +979,26 @@ function ManutencaoConteudo() {
               )}
             </div>
             <Field label="Oficina" value={formCorr.oficina} onChange={(oficina) => setFormCorr((a) => ({ ...a, oficina }))} />
-            <ArquivoLocalField
-              label="Anexo OS / recibo"
-              pasta="comprovantes"
-              botaoTexto="Anexar arquivo"
-              value={formCorr.anexoArquivo}
-              onChange={(anexoArquivo) => setFormCorr((a) => ({ ...a, anexoArquivo }))}
-              metaDocumentos={() => {
-                const veiculo = veiculos.find((v) => v.id === formCorr.veiculoId)
-                const descricao = formCorr.descricao.trim() || 'OS'
-                return {
-                  titulo: `OS · ${formCorr.data} · ${veiculo?.placa || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
-                  dataEmissao: formCorr.data,
-                  veiculoId: formCorr.veiculoId || undefined,
-                  categoria: 'COMPROVANTES',
-                  subcategoria: 'Ordens de serviço',
-                }
-              }}
-            />
+            <div className="sm:col-span-2">
+              <ArquivoLocalMultiField
+                label="Anexo OS / recibo"
+                pasta="comprovantes"
+                botaoTexto="Anexar arquivo"
+                values={formCorr.anexoArquivo}
+                onChange={(anexoArquivo) => setFormCorr((a) => ({ ...a, anexoArquivo }))}
+                metaDocumentos={() => {
+                  const veiculo = veiculos.find((v) => v.id === formCorr.veiculoId)
+                  const descricao = formCorr.descricao.trim() || 'OS'
+                  return {
+                    titulo: `OS · ${formCorr.data} · ${veiculo?.placa || 'SEM-PLACA'} · ${descricao}`.slice(0, 180),
+                    dataEmissao: formCorr.data,
+                    veiculoId: formCorr.veiculoId || undefined,
+                    categoria: 'COMPROVANTES',
+                    subcategoria: 'Ordens de serviço',
+                  }
+                }}
+              />
+            </div>
           </div>
         </Modal>
       ) : null}

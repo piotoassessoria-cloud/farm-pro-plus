@@ -122,7 +122,7 @@ export async function upsertOperacao(dado: {
     safraId: dado.safraId,
     talhaoId: dado.talhaoId,
     tipoOperacao: dado.tipoOperacao,
-    dataOperacao: new Date(dado.dataOperacao),
+    dataOperacao: dataCalendarioOuAgora(dado.dataOperacao),
     observacao: dado.observacao || null,
   }
   return prisma.registroOperacao.upsert({
@@ -218,7 +218,13 @@ export async function upsertItemEstoque(dado: {
   })
 }
 
-export async function excluirItemEstoque(id: string) {
+export async function excluirItemEstoque(id: string, contaId?: string) {
+  const conta = String(contaId || '').trim()
+  const existente = await prisma.itemEstoque.findFirst({
+    where: conta ? { id, contaId: conta } : { id },
+    select: { id: true },
+  })
+  if (!existente) throw new Error('Item de estoque não encontrado nesta conta.')
   await prisma.$transaction(async (tx) => {
     await tx.movimentacaoEstoque.deleteMany({ where: { itemId: id } })
     await tx.itemEstoque.delete({ where: { id } })
@@ -749,7 +755,7 @@ export async function upsertPedidoCompra(dado: {
       create: {
         id,
         fornecedorId: dado.fornecedorId || null,
-        dataPedido: dado.dataPedido ? new Date(dado.dataPedido) : new Date(),
+        dataPedido: dado.dataPedido ? dataCalendarioOuAgora(dado.dataPedido) : dataCalendarioOuAgora(),
         valorTotal,
         status: dado.status || 'PENDENTE',
         chaveAcessoNfe,
@@ -758,7 +764,7 @@ export async function upsertPedidoCompra(dado: {
       },
       update: {
         fornecedorId: dado.fornecedorId || null,
-        dataPedido: dado.dataPedido ? new Date(dado.dataPedido) : undefined,
+        dataPedido: dado.dataPedido ? dataCalendarioOuAgora(dado.dataPedido) : undefined,
         valorTotal,
         status: dado.status || undefined,
         chaveAcessoNfe: dado.chaveAcessoNfe !== undefined ? chaveAcessoNfe : undefined,

@@ -502,43 +502,72 @@ export async function sincronizarComprovantesDespesasParaDocumentos() {
   let criados = 0
   let atualizados = 0
   let processados = 0
+  function parseCaminhosAnexo(raw: string | null | undefined): string[] {
+    if (!raw?.trim()) return []
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (Array.isArray(parsed)) {
+        return parsed.map((p) => String(p || '').trim()).filter(Boolean)
+      }
+    } catch {
+      /* legado */
+    }
+    const unico = String(raw).trim()
+    return unico ? [unico] : []
+  }
+
   for (const d of despesas) {
     const dataIso = d.data.toISOString().slice(0, 10)
     const baseTitulo = `${dataIso} · ${d.veiculoPlaca || 'SEM-PLACA'} · ${d.detalheDespesa || d.reciboNf || 'Comprovante'}`
-    const anexos: { campo: 'comprovante' | 'reciboArquivo' | 'ordemServicoArquivo'; caminho: string; sub: string; prefixo: string }[] =
-      [
-        { campo: 'comprovante', caminho: String(d.comprovante || '').trim(), sub: 'Comprovantes', prefixo: '' },
-        { campo: 'reciboArquivo', caminho: String(d.reciboArquivo || '').trim(), sub: 'Recibos', prefixo: '' },
-        {
-          campo: 'ordemServicoArquivo',
-          caminho: String(d.ordemServicoArquivo || '').trim(),
-          sub: 'Ordens de serviço',
-          prefixo: 'OS · ',
-        },
-      ]
+    const anexos: {
+      campo: 'comprovante' | 'reciboArquivo' | 'ordemServicoArquivo'
+      caminhos: string[]
+      sub: string
+      prefixo: string
+    }[] = [
+      { campo: 'comprovante', caminhos: parseCaminhosAnexo(d.comprovante), sub: 'Comprovantes', prefixo: '' },
+      { campo: 'reciboArquivo', caminhos: parseCaminhosAnexo(d.reciboArquivo), sub: 'Recibos', prefixo: '' },
+      {
+        campo: 'ordemServicoArquivo',
+        caminhos: parseCaminhosAnexo(d.ordemServicoArquivo),
+        sub: 'Ordens de serviço',
+        prefixo: 'OS · ',
+      },
+    ]
     for (const anexo of anexos) {
-      if (!anexo.caminho) continue
-      processados += 1
-      try {
-        const doc = await garantirDocumentoComprovante({
-          caminhoOrigem: anexo.caminho,
-          titulo: `${anexo.prefixo}${baseTitulo}`.slice(0, 180),
-          dataEmissao: dataIso,
-          veiculoPlaca: d.veiculoPlaca,
-          contaId: d.contaId,
-          subcategoria: anexo.sub,
-        })
-        if (!doc) continue
-        if (doc.caminhoArquivo !== anexo.caminho) {
-          await prisma.despesaTransporte.update({
-            where: { id: d.id },
-            data: { [anexo.campo]: doc.caminhoArquivo },
+      if (!anexo.caminhos.length) continue
+      const novos: string[] = []
+      let mudou = false
+      for (const caminho of anexo.caminhos) {
+        processados += 1
+        try {
+          const doc = await garantirDocumentoComprovante({
+            caminhoOrigem: caminho,
+            titulo: `${anexo.prefixo}${baseTitulo}`.slice(0, 180),
+            dataEmissao: dataIso,
+            veiculoPlaca: d.veiculoPlaca,
+            contaId: d.contaId,
+            subcategoria: anexo.sub,
           })
-          atualizados += 1
+          if (!doc) {
+            novos.push(caminho)
+            continue
+          }
+          if (doc.caminhoArquivo !== caminho) mudou = true
+          novos.push(doc.caminhoArquivo)
+          criados += 1
+        } catch {
+          novos.push(caminho)
         }
-        criados += 1
-      } catch {
-        // segue com os demais
+      }
+      if (mudou) {
+        await prisma.despesaTransporte.update({
+          where: { id: d.id },
+          data: {
+            [anexo.campo]: novos.length === 1 ? novos[0] : JSON.stringify(novos),
+          },
+        })
+        atualizados += 1
       }
     }
   }

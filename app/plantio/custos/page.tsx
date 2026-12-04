@@ -4,9 +4,17 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Loader2 } from 'lucide-react'
 import { PageShell, Panel, Toast } from '@/components/cadastro-ui'
-import { InputDataBR, KpiCard, KpiGrid, PageHeader } from '@/components/padrao'
+import {
+  InputDataBR,
+  KpiCard,
+  KpiGrid,
+  PageHeader,
+  TD_LANCAMENTO,
+  TD_LANCAMENTO_NUM,
+  TH_LANCAMENTO,
+} from '@/components/padrao'
 import { PlantioSubnav } from '@/components/plantio/plantio-subnav'
-import { formatBRL, formatNumeroBr } from '@/lib/plantio'
+import { formatBRL, formatDataBr, formatNumeroBr } from '@/lib/plantio'
 import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 
 type Opt = { id: string; nome: string }
@@ -71,9 +79,7 @@ function rotuloFonte(fonte: string) {
 }
 
 function fmtData(iso: string) {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('pt-BR')
+  return formatDataBr(iso) || '—'
 }
 
 export default function CustosResultadoFazendaPage() {
@@ -195,7 +201,7 @@ export default function CustosResultadoFazendaPage() {
             <select
               value={propriedadeId}
               onChange={(e) => setPropriedadeId(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+              className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todas</option>
               {propriedades.map((p) => (
@@ -210,7 +216,7 @@ export default function CustosResultadoFazendaPage() {
             <select
               value={safraId}
               onChange={(e) => setSafraId(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+              className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todas / período</option>
               {safras.map((s) => (
@@ -225,7 +231,7 @@ export default function CustosResultadoFazendaPage() {
             <select
               value={centroCustoId}
               onChange={(e) => setCentroCustoId(e.target.value)}
-              className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+              className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todos</option>
               {centros.map((c) => (
@@ -322,30 +328,30 @@ export default function CustosResultadoFazendaPage() {
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[720px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
-                    <th className="py-2 pr-3 font-semibold">Data</th>
-                    <th className="py-2 pr-3 font-semibold">Descrição</th>
-                    <th className="py-2 pr-3 font-semibold">Fonte</th>
-                    <th className="py-2 pr-3 font-semibold">Centro</th>
-                    <th className="py-2 text-right font-semibold">Valor</th>
+                  <tr className="border-b border-slate-200">
+                    <th className={TH_LANCAMENTO}>Data</th>
+                    <th className={TH_LANCAMENTO}>Descrição</th>
+                    <th className={TH_LANCAMENTO}>Fonte</th>
+                    <th className={TH_LANCAMENTO}>Centro</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
                   </tr>
                 </thead>
                 <tbody>
                   {dashboard.extrato.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-muted-foreground">
+                      <td colSpan={5} className={`${TD_LANCAMENTO} py-6 text-muted-foreground`}>
                         Sem lançamentos no filtro.
                       </td>
                     </tr>
                   ) : (
                     dashboard.extrato.map((l) => (
-                      <tr key={l.id} className="border-b border-border/60">
-                        <td className="py-2.5 pr-3 whitespace-nowrap">{fmtData(l.data)}</td>
-                        <td className="py-2.5 pr-3">{l.descricao}</td>
-                        <td className="py-2.5 pr-3 text-muted-foreground">{rotuloFonte(l.fonte)}</td>
-                        <td className="py-2.5 pr-3">{l.centroNome}</td>
+                      <tr key={l.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
+                        <td className={`${TD_LANCAMENTO} whitespace-nowrap`}>{fmtData(l.data)}</td>
+                        <td className={TD_LANCAMENTO}>{l.descricao}</td>
+                        <td className={`${TD_LANCAMENTO} text-muted-foreground`}>{rotuloFonte(l.fonte)}</td>
+                        <td className={TD_LANCAMENTO}>{l.centroNome}</td>
                         <td
-                          className={`py-2.5 text-right font-semibold ${
+                          className={`${TD_LANCAMENTO_NUM} font-semibold ${
                             l.fonte === 'RECEITA' ? 'text-emerald-700' : ''
                           }`}
                         >

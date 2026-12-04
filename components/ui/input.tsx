@@ -8,7 +8,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(({ className, type,
   return (
     <input
       type={type}
-      className={cn(inputControlClass, 'h-11', className)}
+      className={cn(inputControlClass, 'h-10', className)}
       ref={ref}
       {...props}
     />

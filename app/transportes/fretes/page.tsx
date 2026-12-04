@@ -21,7 +21,13 @@ import {
 import { MotoristaRapidoModal, VeiculoRapidoModal } from '@/components/cadastro-rapido-modals'
 import { SelectComMais } from '@/components/select-com-mais'
 import { ArquivoLocalMultiField } from '@/components/transportes/arquivo-local'
-import { InputDataBR } from '@/components/padrao'
+import {
+  InputDataBR,
+  TD_LANCAMENTO,
+  TD_LANCAMENTO_ACOES,
+  TD_LANCAMENTO_NUM,
+  TH_LANCAMENTO,
+} from '@/components/padrao'
 import { TransportesSubnav } from '@/components/transportes/transportes-subnav'
 import { formatBRL, formatDataBr, formatNumeroBr, hojeInputDate, numeroBr, paraInputDate } from '@/lib/plantio'
 import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
@@ -445,17 +451,17 @@ export default function TransportesFretesPage() {
             <div className="hidden max-w-full min-w-0 overflow-x-auto overscroll-x-contain sm:block">
               <table className="min-w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border text-muted-foreground">
-                    <th className="px-2 py-2 font-semibold">Cód.</th>
-                    <th className="px-2 py-2 font-semibold">Data</th>
-                    <th className="px-2 py-2 font-semibold">Placa / Motorista</th>
-                    <th className="px-2 py-2 font-semibold">Rota</th>
-                    <th className="px-2 py-2 font-semibold">Kg / Sacas</th>
-                    <th className="px-2 py-2 font-semibold">Valor</th>
-                    <th className="px-2 py-2 font-semibold">Km</th>
-                    <th className="px-2 py-2 font-semibold">Viagem</th>
-                    <th className="px-2 py-2 font-semibold">Tipo</th>
-                    <th className="px-2 py-2 font-semibold">Ações</th>
+                  <tr className="border-b border-slate-200">
+                    <th className={TH_LANCAMENTO}>Cód.</th>
+                    <th className={TH_LANCAMENTO}>Data</th>
+                    <th className={TH_LANCAMENTO}>Placa / Motorista</th>
+                    <th className={TH_LANCAMENTO}>Rota</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Kg / Sacas</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Km</th>
+                    <th className={TH_LANCAMENTO}>Viagem</th>
+                    <th className={TH_LANCAMENTO}>Tipo</th>
+                    <th className={`${TH_LANCAMENTO} text-right`}>Ações</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -466,21 +472,21 @@ export default function TransportesFretesPage() {
                         ? Number(item.custoRateioInterno) || item.freteTotal || 0
                         : item.freteTotal
                     return (
-                      <tr key={item.id} className="border-b border-border/70">
-                        <td className="px-2 py-3 font-semibold">{item.codigoViagem}</td>
-                        <td className="px-2 py-3">{formatDataBr(item.data)}</td>
-                        <td className="px-2 py-3">
+                      <tr key={item.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
+                        <td className={`${TD_LANCAMENTO} font-semibold`}>{item.codigoViagem}</td>
+                        <td className={TD_LANCAMENTO}>{formatDataBr(item.data)}</td>
+                        <td className={TD_LANCAMENTO}>
                           <div>{item.veiculoPlaca}</div>
                           <div className="text-muted-foreground">{item.motoristaNome}</div>
                         </td>
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO}>
                           {item.origem} → {item.destino}
                           <div className="text-muted-foreground">{item.produto}</div>
                         </td>
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO_NUM}>
                           {item.qtdKg.toLocaleString('pt-BR')} / {item.sacas.toFixed(2)}
                         </td>
-                        <td className="px-2 py-3 font-semibold">
+                        <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>
                           {formatBRL(valor)}
                           {!interno && item.valorPedagio > 0 ? (
                             <div className="text-xs font-normal text-muted-foreground">
@@ -488,12 +494,12 @@ export default function TransportesFretesPage() {
                             </div>
                           ) : null}
                         </td>
-                        <td className="px-2 py-3 text-xs">
+                        <td className={`${TD_LANCAMENTO_NUM} text-xs`}>
                           {item.kmInicial.toLocaleString('pt-BR')}
                           {item.kmFinal != null ? ` → ${item.kmFinal.toLocaleString('pt-BR')}` : ''}
                         </td>
-                        <td className="px-2 py-3">{rotuloStatusViagem(item.status || 'PLANEJADA')}</td>
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO}>{rotuloStatusViagem(item.status || 'PLANEJADA')}</td>
+                        <td className={TD_LANCAMENTO}>
                           {interno ? (
                             <BadgeInterno />
                           ) : (
@@ -502,7 +508,7 @@ export default function TransportesFretesPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-2 py-3">
+                        <td className={TD_LANCAMENTO_ACOES}>
                           <RowIconActions
                             onEdit={() => abrir(item)}
                             onDelete={() => void excluir(item.id)}
@@ -548,7 +554,7 @@ export default function TransportesFretesPage() {
                       : {}),
                   }))
                 }}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
               >
                 {TIPOS_OPERACAO_FRETE.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -572,7 +578,7 @@ export default function TransportesFretesPage() {
                   <select
                     value={form.centroCustoFazendaId}
                     onChange={(e) => setForm((f) => ({ ...f, centroCustoFazendaId: e.target.value }))}
-                    className={`mt-1.5 h-11 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
+                    className={`mt-1.5 h-10 w-full rounded-lg border bg-card px-3 text-sm font-semibold ${
                       erros && !form.centroCustoFazendaId ? 'border-destructive' : 'border-input'
                     }`}
                   >
@@ -589,7 +595,7 @@ export default function TransportesFretesPage() {
                   <select
                     value={form.safraId}
                     onChange={(e) => setForm((f) => ({ ...f, safraId: e.target.value }))}
-                    className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                    className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
                   >
                     <option value="">Opcional…</option>
                     {safras.map((s) => (
@@ -711,7 +717,7 @@ export default function TransportesFretesPage() {
               <select
                 value={form.status}
                 onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
-                className="mt-1.5 h-11 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
+                className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
               >
                 {STATUS_VIAGEM.map((s) => (
                   <option key={s.value} value={s.value}>

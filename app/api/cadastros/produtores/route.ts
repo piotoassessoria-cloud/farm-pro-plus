@@ -1,13 +1,17 @@
 import { listarProdutores, salvarProdutores } from '@/lib/persistencia-sqlite'
 import type { ProdutorCadastro } from '@/components/nota-fiscal/types'
 import { exigirSessao } from '@/lib/auth'
-import { jsonErro } from '@/lib/api-resposta'
+import { jsonErro, respostaDeErro } from '@/lib/api-resposta'
 
 export async function GET() {
   const gate = await exigirSessao()
   if (!gate.ok) return gate.response
-  const itens = await listarProdutores(gate.contaId)
-  return Response.json(itens)
+  try {
+    const itens = await listarProdutores(gate.contaId)
+    return Response.json(itens)
+  } catch (error) {
+    return respostaDeErro(error, 'Falha ao listar produtores.')
+  }
 }
 
 export async function PUT(request: Request) {
@@ -20,6 +24,10 @@ export async function PUT(request: Request) {
     return jsonErro(400, 'Lista inválida.')
   }
   if (!Array.isArray(itens)) return jsonErro(400, 'Esperava um array.')
-  await salvarProdutores(itens, gate.contaId)
-  return Response.json({ ok: true, total: itens.length })
+  try {
+    await salvarProdutores(itens, gate.contaId)
+    return Response.json({ ok: true, total: itens.length })
+  } catch (error) {
+    return respostaDeErro(error, 'Falha ao salvar produtores.')
+  }
 }

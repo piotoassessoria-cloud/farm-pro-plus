@@ -322,11 +322,15 @@ export function ImportKeysButton() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        className="flex h-full items-center gap-2 border-l border-[#e3e6e4] px-3 text-sm font-bold text-[#3c4240] transition-colors hover:bg-[#f5f7f6] sm:px-5"
+        disabled={enviando}
+        onClick={() => {
+          if (enviando) return
+          setOpen(true)
+        }}
+        className="flex h-full items-center gap-2 border-l border-[#e3e6e4] px-3 text-sm font-bold text-[#3c4240] transition-colors hover:bg-[#f5f7f6] disabled:opacity-50 sm:px-5"
       >
         <FileUp className="size-5" aria-hidden="true" />
-        <span className="hidden sm:inline">Importar</span>
+        <span className="hidden sm:inline">{enviando ? 'Importando…' : 'Importar'}</span>
       </button>
 
       {open && (
@@ -336,7 +340,16 @@ export function ImportKeysButton() {
               <h2 className="text-2xl font-bold tracking-tight text-[#1d201f]">
                 {passo === 'fallback-cte' ? 'CT-e de terceiros' : 'Importar notas'}
               </h2>
-              <button type="button" aria-label="Fechar" onClick={fechar} className="rounded-md p-1 text-[#5b625f] hover:bg-[#f5f7f6]">
+              <button
+                type="button"
+                aria-label="Fechar"
+                disabled={enviando}
+                onClick={() => {
+                  if (enviando) return
+                  fechar()
+                }}
+                className="rounded-md p-1 text-[#5b625f] hover:bg-[#f5f7f6] disabled:opacity-50"
+              >
                 <X className="size-5" />
               </button>
             </div>
@@ -567,7 +580,15 @@ export function ImportKeysButton() {
             ) : null}
 
             <div className="mt-6 flex justify-end gap-3">
-              <button type="button" onClick={fechar} className="rounded-lg bg-[#eceeed] px-5 py-2.5 text-sm font-bold text-[#3c4240]">
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={() => {
+                  if (enviando) return
+                  fechar()
+                }}
+                className="rounded-lg bg-[#eceeed] px-5 py-2.5 text-sm font-bold text-[#3c4240] disabled:opacity-50"
+              >
                 Cancelar
               </button>
               {passo === 'fallback-cte' ? (

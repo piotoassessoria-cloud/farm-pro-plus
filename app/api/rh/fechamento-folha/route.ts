@@ -1,7 +1,11 @@
+import { exigirSessao } from '@/lib/auth'
 import { fecharFolhaClt } from '@/lib/rh-folha'
-import { jsonErro } from '@/lib/api-resposta'
+import { respostaDeErro } from '@/lib/api-resposta'
 
 export async function POST(request: Request) {
+  const gate = await exigirSessao()
+  if (!gate.ok) return gate.response
+
   let corpo: { competencia?: string } = {}
   try {
     corpo = (await request.json()) as { competencia?: string }
@@ -9,14 +13,13 @@ export async function POST(request: Request) {
     corpo = {}
   }
   try {
-    const resultado = await fecharFolhaClt(corpo.competencia)
+    const resultado = await fecharFolhaClt(corpo.competencia, gate.contaId)
     return Response.json({
       ok: true,
       ...resultado,
       mensagem: `Folha ${resultado.competencia}: ${resultado.criados} criado(s), ${resultado.atualizados} atualizado(s).`,
     })
   } catch (error) {
-    const mensagem = error instanceof Error ? error.message : 'Falha no fechamento da folha.'
-    return jsonErro(400, mensagem)
+    return respostaDeErro(error, 'Falha no fechamento da folha.')
   }
 }

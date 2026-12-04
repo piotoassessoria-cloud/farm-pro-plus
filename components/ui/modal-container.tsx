@@ -66,13 +66,13 @@ export function ModalContainer({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#f4f6f5] p-4 sm:max-h-[75vh] sm:bg-white sm:p-6">
-          <div className="space-y-3 sm:space-y-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-[#f4f6f5] px-4 py-4 sm:max-h-[min(70vh,640px)] sm:bg-white sm:px-6 sm:py-4">
+          <div className="space-y-4">{children}</div>
         </div>
 
         {footer ? (
           <div
-            className="flex shrink-0 flex-col-reverse flex-wrap gap-2 border-t border-[#e3e6e4] bg-white px-4 pt-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] [&>*]:w-full sm:flex-row sm:justify-end sm:gap-3 sm:border-slate-200 sm:px-6 sm:py-4 sm:shadow-none sm:[&>*]:w-auto"
+            className="sticky bottom-0 z-[1] flex shrink-0 flex-col-reverse flex-wrap gap-2 border-t border-[#e3e6e4] bg-white px-4 py-3 shadow-[0_-4px_16px_rgba(0,0,0,0.06)] [&>*]:w-full sm:flex-row sm:justify-end sm:gap-2 sm:border-slate-200 sm:px-6 sm:py-3 sm:shadow-none sm:[&>*]:w-auto"
             style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
           >
             {footer}
