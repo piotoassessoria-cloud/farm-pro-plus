@@ -2,6 +2,8 @@
 
 export const EVENTO_NOTAS_ATUALIZADAS = 'farmpro:notas-atualizadas'
 export const EVENTO_CONTA_ATIVA = 'farmpro:conta-ativa'
+/** Abre o dropdown de troca de fazenda (ADMIN) a partir da faixa “Operando:”. */
+export const EVENTO_ABRIR_SELETOR_CONTA = 'farmpro:abrir-seletor-conta'
 
 /** Legado — ainda escutado para não perder eventos de abas antigas em memória. */
 export const EVENTO_NOTAS_ATUALIZADAS_LEGADO = 'agronota:notas-atualizadas'

@@ -49,9 +49,30 @@ export function origemPublicaDeHeaders(
   return fallbackOrigin || ''
 }
 
+/** Host local / rede privada: cookie Secure quebraria login em `npm run start` via HTTP. */
+export function ehHostLocalHttp(hostBruto: string): boolean {
+  const host = hostBruto.toLowerCase().split(',')[0]?.trim() || ''
+  if (!host) return false
+  const hostname = host.replace(/^\[|\]$/g, '').split(':')[0] || ''
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '::1' ||
+    hostname === '0.0.0.0'
+  ) {
+    return true
+  }
+  // RFC1918 / link-local — acesso pela URL Network do Next em HTTP
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true
+  return false
+}
+
 /**
  * Cookie `Secure`: ativo em HTTPS público (tunnel/proxy);
- * desativado em localhost HTTP. Respeita COOKIE_SECURE=true|false.
+ * desativado em localhost / LAN HTTP. Respeita COOKIE_SECURE=true|false.
  */
 export function cookieSecureDeHeaders(headers?: Headers | null): boolean {
   const env = process.env.COOKIE_SECURE?.trim().toLowerCase()
@@ -59,15 +80,16 @@ export function cookieSecureDeHeaders(headers?: Headers | null): boolean {
   if (env === 'false' || env === '0') return false
 
   if (headers) {
-    const proto = primeiroHeader(headers.get('x-forwarded-proto')).toLowerCase()
-    if (proto === 'https') return true
-    if (proto === 'http') return false
-
     const host = (
       primeiroHeader(headers.get('x-forwarded-host')) ||
       primeiroHeader(headers.get('host'))
     ).toLowerCase()
-    if (host.startsWith('localhost') || host.startsWith('127.0.0.1')) return false
+    // Sempre libera HTTP local/LAN, mesmo com NODE_ENV=production (`next start`).
+    if (ehHostLocalHttp(host)) return false
+
+    const proto = primeiroHeader(headers.get('x-forwarded-proto')).toLowerCase()
+    if (proto === 'https') return true
+    if (proto === 'http') return false
   }
 
   return process.env.NODE_ENV === 'production'

@@ -15,7 +15,7 @@ const actions = [
 
 export function AppTopbar({ onOpenNav }: { onOpenNav?: () => void }) {
   return (
-    <header className="sticky top-0 z-20 flex h-16 min-w-0 items-center gap-1 overflow-visible border-b border-[#e3e6e4] bg-white px-1 max-sm:h-14 sm:gap-0 sm:px-0">
+    <header className="sticky top-0 z-30 flex h-16 min-w-0 items-center gap-1 overflow-visible border-b border-[#e3e6e4] bg-white px-1 max-sm:h-14 sm:gap-0 sm:px-0">
       <button
         type="button"
         aria-label="Abrir menu"
