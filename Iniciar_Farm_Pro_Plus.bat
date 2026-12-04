@@ -1,33 +1,41 @@
 @echo off
-chcp 65001 >nul
-title Farm Pro + | Servidor de Producao
+title Farm Pro + - Servidor
 cd /d "%~dp0"
 
 echo ========================================================
-echo   FARM PRO + - Gestao Rural, Fiscal ^& Frota
+echo   FARM PRO + - Gestao Rural, Fiscal e Frota
 echo ========================================================
 echo.
 
-if not exist "package.json" (
-    echo [ERRO] Arquivo package.json nao encontrado nesta pasta.
-    pause
-    exit /b 1
-)
+if not exist "package.json" goto erro_pasta
+if not exist ".next" goto gerar_build
+goto iniciar
 
-if not exist ".next" (
-    echo [AVISO] Build de producao nao encontrado. Gerando build agora...
-    call npm run build
-    if errorlevel 1 (
-        pause
-        exit /b 1
-    )
-)
-
-echo Iniciando o servidor em http://localhost:3000 ...
-echo O navegador sera aberto automaticamente em 3 segundos.
+:erro_pasta
+echo [ERRO] Arquivo package.json nao encontrado nesta pasta.
+echo Mantenha este arquivo .bat na pasta raiz do projeto.
 echo.
-echo [IMPORTANTE] Mantenha esta janela aberta enquanto usar o sistema.
-echo Para encerrar com seguranca, pressione Ctrl + C nesta janela.
+pause
+exit /b 1
+
+:gerar_build
+echo [AVISO] Build de producao nao encontrado. Gerando build...
+call npm run build
+if errorlevel 1 goto erro_build
+goto iniciar
+
+:erro_build
+echo.
+echo [ERRO] Falha ao gerar o build de producao.
+pause
+exit /b 1
+
+:iniciar
+echo Iniciando o servidor em http://localhost:3000 ...
+echo O navegador abrira automaticamente em 3 segundos.
+echo.
+echo Mantenha esta janela aberta enquanto usar o sistema.
+echo Para encerrar com seguranca, pressione Ctrl + C.
 echo ========================================================
 echo.
 
