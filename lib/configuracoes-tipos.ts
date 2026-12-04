@@ -12,6 +12,12 @@ export type ConfiguracaoEmissorDto = {
   contadorNome: string
   contadorCnpj: string
   contadorEmail: string
+  /** Último NSU DistDFe desta conta. */
+  ultNsuDfe: string
+  /** Maior NSU DistDFe desta conta. */
+  maxNsuDfe: string
+  /** ISO do fim do cooldown DistDFe (656 / NSU em dia). */
+  dfeBloqueadoAte: string | null
   createdAt?: string
   updatedAt?: string
 }
@@ -30,4 +36,7 @@ export const CONFIG_EMISSOR_PADRAO: ConfiguracaoEmissorDto = {
   contadorNome: '',
   contadorCnpj: '',
   contadorEmail: '',
+  ultNsuDfe: '000000000000000',
+  maxNsuDfe: '000000000000000',
+  dfeBloqueadoAte: null,
 }

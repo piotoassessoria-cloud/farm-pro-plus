@@ -1,12 +1,8 @@
-import https from 'node:https'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import tls from 'node:tls'
 import { mensagemErroCatch } from '@/lib/api-cliente'
 import { nomeAmbiente, type Ambiente } from '@/lib/ambiente'
 import { abrirCertificado } from './certificado'
+import { mensagemRedeSefaz, postarSefaz } from './https-sefaz'
 
-const AUTORIDADES = [...tls.rootCertificates, readFileSync(join(process.cwd(), 'lib/nfe/icp-brasil-v10.pem'), 'utf8')]
 const ACAO = 'http://www.portalfiscal.inf.br/nfe/wsdl/CadConsultaCadastro4/consultaCadastro'
 
 export type EnderecoSintegra = {
@@ -76,9 +72,15 @@ export async function consultarCadastroSefaz(input: {
   const ambiente = input.ambiente || 'producao'
   let resposta: string
   try {
-    resposta = await postar(urlCadastro(ambiente), envelope, certificado.chavePem, certificado.cadeiaPem)
+    resposta = await postarSefaz({
+      url: urlCadastro(ambiente),
+      acao: ACAO,
+      xml: envelope,
+      chavePem: certificado.chavePem,
+      cadeiaPem: certificado.cadeiaPem,
+    })
   } catch (error) {
-    return { ok: false, erro: mensagemRede(error, ambiente) }
+    return { ok: false, erro: mensagemRedeSefaz(error, nomeAmbiente(ambiente)) }
   }
 
   const cStat = textos(resposta, 'cStat').at(-1) ?? ''
@@ -210,44 +212,6 @@ export function formatarDocumento(documento: string): string {
   return documento
 }
 
-function postar(url: string, xml: string, chavePem: string, cadeiaPem: string): Promise<string> {
-  const destino = new URL(url)
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      {
-        hostname: destino.hostname,
-        path: `${destino.pathname}${destino.search}`,
-        method: 'POST',
-        key: chavePem,
-        cert: cadeiaPem,
-        ca: AUTORIDADES,
-        minVersion: 'TLSv1.2',
-        headers: {
-          'Content-Type': `application/soap+xml; charset=utf-8; action="${ACAO}"`,
-          'Content-Length': Buffer.byteLength(xml),
-        },
-        timeout: 60_000,
-      },
-      (res) => {
-        const partes: Buffer[] = []
-        res.on('data', (parte: Buffer) => partes.push(parte))
-        res.on('end', () => {
-          const corpo = Buffer.concat(partes).toString('utf8')
-          if ((res.statusCode ?? 500) >= 400) {
-            reject(new Error(`A SEFAZ respondeu HTTP ${res.statusCode}.`))
-            return
-          }
-          resolve(corpo)
-        })
-      },
-    )
-    req.on('timeout', () => req.destroy(new Error('A SEFAZ não respondeu a tempo.')))
-    req.on('error', reject)
-    req.write(xml)
-    req.end()
-  })
-}
-
 function textos(xml: string, nome: string): string[] {
   return [...xml.matchAll(new RegExp(`<(?:\\w+:)?${nome}[^>]*>([^<]*)</(?:\\w+:)?${nome}>`, 'g'))].map((item) =>
     item[1] ? decode(item[1].trim()) : '',
@@ -271,11 +235,3 @@ function decode(valor: string): string {
     .replace(/&amp;/g, '&')
 }
 
-function mensagemRede(error: unknown, ambiente: Ambiente): string {
-  const lugar = nomeAmbiente(ambiente)
-  const textoErro = error instanceof Error ? error.message : ''
-  if (/timeout|tempo|ETIMEDOUT|ECONNRESET|ENOTFOUND/i.test(textoErro)) {
-    return 'A SEFAZ não respondeu na consulta cadastral. Tente de novo.'
-  }
-  return textoErro || `Não foi possível consultar o cadastro na SEFAZ de ${lugar}.`
-}

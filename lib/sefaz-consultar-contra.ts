@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db'
 import { nomeAmbiente, type Ambiente } from '@/lib/ambiente'
+import { obterConfiguracaoEmissor } from '@/lib/configuracoes-emissor'
 import { traduzirErroCertificado } from '@/lib/nfe/certificado'
 import {
   completarXmlNotasResumoDaConta,
@@ -9,10 +10,8 @@ import {
 import { consultarDistribuicao } from '@/lib/nfe/distribuicao'
 import { mesclarDocumentosNfeRecebida } from '@/lib/nfe-recebida'
 
-/** Bloqueio após cStat 656 (consumo indevido) — 1 hora. */
-const ESPERA_656_MS = 60 * 60 * 1000
-/** Após 137 (sem documentos) com NSU em dia — throttle curto para não perder notas novas. */
-const ESPERA_137_MS = 5 * 60 * 1000
+/** Cooldown DistDFe após cStat 656 ou ultNSU === maxNSU (SEFAZ / NT). */
+const COOLDOWN_DFE_MS = 62 * 60 * 1000
 /** Lotes DistDFe por clique — evita timeout; usuário pode clicar de novo. */
 const MAX_LOTES_POR_SYNC = 10
 /** Ciências 210210 disparadas por lote de DistDFe (novos resNFe). */
@@ -30,6 +29,20 @@ function mesclarMaxNsu(...valores: Array<string | null | undefined>) {
     if (Number.isFinite(n) && n > melhor) melhor = n
   }
   return nsuPad(String(melhor))
+}
+
+function formatarHoraLiberacao(ate: Date): string {
+  return ate.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'America/Belem',
+  })
+}
+
+function mensagemCooldown(ultNSU: string, maxNSU: string, liberadoEm: Date): string {
+  const ult = nsuPad(ultNSU)
+  const max = mesclarMaxNsu(maxNSU, ult)
+  return `SEFAZ já sincronizada até o NSU atual (${ult} de ${max}). Nova consulta liberada às ${formatarHoraLiberacao(liberadoEm)}.`
 }
 
 async function lerCursor(contaId: string, documento: string, ambiente: Ambiente) {
@@ -74,27 +87,54 @@ async function gravarCursor(dado: {
   })
 }
 
-function tempoDeEspera(cursor: {
-  consultadoEm: Date
-  cStat: string
-  ultNSU: string
-  maxNSU: string
-} | null) {
-  if (!cursor) return 0
-  const temBacklog = Number(cursor.ultNSU) < Number(cursor.maxNSU)
-  // Catch-up com 138: nunca espera.
-  if (cursor.cStat === '138' && temBacklog) return 0
-  // 656 = consumo indevido: sempre 1 hora (mesmo com backlog).
-  if (cursor.cStat === '656') {
-    const restante = ESPERA_656_MS - (Date.now() - cursor.consultadoEm.getTime())
-    return restante > 0 ? restante : 0
-  }
-  // 137 = sem novos: throttle curto (5 min) só quando NSU já está em dia.
-  if (cursor.cStat === '137' && !temBacklog) {
-    const restante = ESPERA_137_MS - (Date.now() - cursor.consultadoEm.getTime())
-    return restante > 0 ? restante : 0
-  }
-  return 0
+/** Persiste NSU + cooldown DistDFe na configuração fiscal da conta (nunca reinicia do 0). */
+async function persistirEstadoDfeConta(
+  contaId: string,
+  patch: {
+    ultNSU?: string
+    maxNSU?: string
+    bloquear?: boolean
+  },
+): Promise<{ ultNSU: string; maxNSU: string; dfeBloqueadoAte: Date | null }> {
+  const atual = await prisma.configuracaoEmissor.findUnique({ where: { id: contaId } })
+  const ultNSU = mesclarMaxNsu(atual?.ultNsuDfe, patch.ultNSU)
+  const maxNSU = mesclarMaxNsu(atual?.maxNsuDfe, patch.maxNSU, ultNSU)
+  const dfeBloqueadoAte = patch.bloquear
+    ? new Date(Date.now() + COOLDOWN_DFE_MS)
+    : (atual?.dfeBloqueadoAte ?? null)
+
+  await prisma.configuracaoEmissor.update({
+    where: { id: contaId },
+    data: {
+      ultNsuDfe: ultNSU,
+      maxNsuDfe: maxNSU,
+      ...(patch.bloquear ? { dfeBloqueadoAte } : {}),
+    },
+  })
+
+  return { ultNSU, maxNSU, dfeBloqueadoAte: patch.bloquear ? dfeBloqueadoAte : (atual?.dfeBloqueadoAte ?? null) }
+}
+
+/** Se a config ainda está em NSU 0, semeia a partir do maior cursor DistDFe da conta. */
+async function semearNsuDaContaSeVazio(contaId: string, ambiente: Ambiente) {
+  const cfg = await prisma.configuracaoEmissor.findUnique({ where: { id: contaId } })
+  if (!cfg) return
+  if (Number(nsuPad(cfg.ultNsuDfe)) > 0 || Number(nsuPad(cfg.maxNsuDfe)) > 0) return
+
+  const cursores = await prisma.dfeNsuCursor.findMany({
+    where: { contaId, ambiente },
+    select: { ultNSU: true, maxNSU: true },
+  })
+  if (cursores.length === 0) return
+
+  const ultNSU = mesclarMaxNsu(...cursores.map((c) => c.ultNSU))
+  const maxNSU = mesclarMaxNsu(...cursores.map((c) => c.maxNSU), ultNSU)
+  if (Number(ultNSU) === 0 && Number(maxNSU) === 0) return
+
+  await prisma.configuracaoEmissor.update({
+    where: { id: contaId },
+    data: { ultNsuDfe: ultNSU, maxNsuDfe: maxNSU },
+  })
 }
 
 function formatarMsgSefaz(dado: {
@@ -105,12 +145,16 @@ function formatarMsgSefaz(dado: {
   maxNSU: string
   minutosRestantes?: number
   ciencias?: number
+  liberadoEm?: Date | null
 }) {
   const ult = nsuPad(dado.ultNSU)
   const max = mesclarMaxNsu(dado.maxNSU, dado.ultNSU)
   const nsuTxt = `NSU ${ult} de ${max}`
   if (dado.cStat === '656') {
-    const min = Math.max(1, dado.minutosRestantes || 60)
+    if (dado.liberadoEm) {
+      return `SEFAZ (cStat 656): consumo indevido · ${mensagemCooldown(ult, max, dado.liberadoEm)}`
+    }
+    const min = Math.max(1, dado.minutosRestantes || 62)
     return `SEFAZ (cStat 656): Aguarde ${min} min para nova consulta · ${nsuTxt}`
   }
   if (dado.cStat === '137') {
@@ -129,8 +173,9 @@ function formatarMsgSefaz(dado: {
 
 /**
  * Consulta DistDFe na SEFAZ (Produção / tpAmb=1) e grava NF-e recebidas no SQLite (`NfeRecebida`).
- * Usa o certificado A1 (PFX + senha) de cada produtor ativo no Prisma.
- * O último NSU fica em `DfeNsuCursor` por **contaId + documento + ambiente** (nunca global).
+ * Somente por ação manual — sem polling automático.
+ * NSU + cooldown de 62 min ficam em `ConfiguracaoEmissor` (por contaId).
+ * Cursor por produtor permanece em `DfeNsuCursor` para não reiniciar DistDFe do NSU 0.
  */
 export async function sincronizarNotasContraSefaz(opcoes: {
   /** DistDFe de notas contra o produtor: default e recomendado = produção. */
@@ -148,18 +193,83 @@ export async function sincronizarNotasContraSefaz(opcoes: {
     return {
       ok: false,
       erro: true,
+      bloqueado: false,
       mensagem: 'contaId é obrigatório para consultar a SEFAZ.',
       novas: 0,
       cStat: '',
       xMotivo: '',
       ultNSU: '',
       maxNSU: '',
+      liberadoEm: null as string | null,
     }
   }
   const maxLotes = Math.max(
     1,
     Math.min(20, Number(opcoes.maxLotes) || MAX_LOTES_POR_SYNC),
   )
+
+  // Garante linha da config fiscal e semeia NSU a partir dos cursores se necessário.
+  await obterConfiguracaoEmissor(contaId)
+  await semearNsuDaContaSeVazio(contaId, ambiente)
+
+  const cfg = await prisma.configuracaoEmissor.findUnique({ where: { id: contaId } })
+  const bloqueadoAte = cfg?.dfeBloqueadoAte ?? null
+  const ultConta = nsuPad(cfg?.ultNsuDfe || '')
+  const maxConta = mesclarMaxNsu(cfg?.maxNsuDfe, ultConta)
+
+  if (bloqueadoAte && bloqueadoAte.getTime() > Date.now()) {
+    const avisosCooldown: string[] = [mensagemCooldown(ultConta, maxConta, bloqueadoAte)]
+    let xmlCompletosCooldown = 0
+    // Sem DistDFe: ainda tenta completar XML de resumos já gravados (consChNFe / local).
+    const produtoresCooldown = await prisma.produtor.findMany({
+      where: {
+        ativo: true,
+        contaId,
+        ...(opcoes.produtorId ? { id: opcoes.produtorId } : {}),
+      },
+    })
+    for (const produtor of produtoresCooldown.filter(
+      (p) => Boolean(p.certificadoPfx?.trim()) && Boolean(p.certificadoSenha?.trim()),
+    )) {
+      try {
+        const r = await completarXmlNotasResumoDaConta({
+          contaId,
+          produtorId: produtor.id,
+          certificadoPfx: produtor.certificadoPfx!,
+          certificadoSenha: produtor.certificadoSenha!,
+          documento: produtor.documento,
+          uf: produtor.uf || 'PA',
+          ambiente,
+          limite: 20,
+        })
+        xmlCompletosCooldown += r.baixadas + (r.saneadas || 0)
+      } catch {
+        /* cooldown: não falha a resposta informativa */
+      }
+    }
+    if (xmlCompletosCooldown > 0) {
+      avisosCooldown.push(
+        `${xmlCompletosCooldown} XML ${xmlCompletosCooldown === 1 ? 'completo' : 'completos'} liberado(s) sem nova DistDFe`,
+      )
+    }
+    return {
+      ok: true,
+      erro: false,
+      bloqueado: true,
+      novas: 0,
+      xmlCompletos: xmlCompletosCooldown,
+      ciencias: 0,
+      lotes: 0,
+      aindaHaBacklog: false,
+      cStat: 'COOLDOWN',
+      xMotivo: 'Consulta DistDFe em cooldown',
+      ultNSU: ultConta,
+      maxNSU: maxConta,
+      minutosRestantes: Math.max(1, Math.ceil((bloqueadoAte.getTime() - Date.now()) / 60000)),
+      liberadoEm: bloqueadoAte.toISOString(),
+      mensagem: avisosCooldown.join(' · '),
+    }
+  }
 
   const produtores = await prisma.produtor.findMany({
     where: {
@@ -175,12 +285,14 @@ export async function sincronizarNotasContraSefaz(opcoes: {
     return {
       ok: false,
       erro: true,
+      bloqueado: false,
       mensagem: 'Cadastre o certificado A1 do produtor para buscar as notas emitidas contra ele.',
       novas: 0,
       cStat: '',
       xMotivo: '',
-      ultNSU: '',
-      maxNSU: '',
+      ultNSU: ultConta,
+      maxNSU: maxConta,
+      liberadoEm: null as string | null,
     }
   }
 
@@ -191,14 +303,15 @@ export async function sincronizarNotasContraSefaz(opcoes: {
   let aindaHaBacklog = false
   let ultimoCStat = ''
   let ultimoXMotivo = ''
-  let ultimoUltNSU = ''
-  let ultimoMaxNSU = ''
+  let ultimoUltNSU = ultConta
+  let ultimoMaxNSU = maxConta
   let minutosRestantes656 = 0
+  let liberadoEmIso: string | null = null
+  let bloqueado = false
   const avisos: string[] = []
   let erro = false
 
-  // Corrige NF-e que já tinham procNFe mas ficaram marcadas como "Aguardando XML"
-  // (comum quando outra plataforma usa o mesmo certificado e o consChNFe volta 137).
+  // Corrige NF-e que já tinham procNFe mas ficaram marcadas como "Aguardando XML".
   try {
     const saneadas = await sanearNfeRecebidasComXml(contaId)
     if (saneadas > 0) {
@@ -212,6 +325,9 @@ export async function sincronizarNotasContraSefaz(opcoes: {
   }
 
   for (const produtor of comCert) {
+    // Se esta rodada já ativou cooldown (656 / NSU em dia), não dispara mais DistDFe.
+    if (bloqueado) break
+
     const validadeFmt =
       produtor.vencimento ||
       (produtor.certificadoValidade
@@ -222,78 +338,8 @@ export async function sincronizarNotasContraSefaz(opcoes: {
     try {
       const documento = produtor.documento.replace(/\D/g, '')
       const cursor = await lerCursor(contaId, documento, ambiente)
-      const espera = tempoDeEspera(cursor)
-      if (espera > 0) {
-        const min = Math.max(1, Math.ceil(espera / 60000))
-        const ult = cursor?.ultNSU || '000000000000000'
-        const max = mesclarMaxNsu(cursor?.maxNSU, ult)
-        // Repara cursor corrompido (maxNSU zerado) sem liberar o 656 antes da hora.
-        if (cursor && Number(nsuPad(cursor.maxNSU)) === 0 && Number(nsuPad(ult)) > 0) {
-          await gravarCursor({
-            contaId,
-            documento,
-            ambiente,
-            ultNSU: ult,
-            maxNSU: max,
-            cStat: cursor.cStat || '',
-          })
-        }
-        ultimoCStat = cursor?.cStat || ''
-        ultimoUltNSU = ult
-        ultimoMaxNSU = max
-        const nsuEmDiaEspera = Number(ult) >= Number(max) && Number(max) > 0
-        if (cursor?.cStat === '656') {
-          minutosRestantes656 = min
-          avisos.push(
-            formatarMsgSefaz({
-              cStat: '656',
-              novas: 0,
-              ultNSU: ult,
-              maxNSU: max,
-              minutosRestantes: min,
-            }),
-          )
-          if (nsuEmDiaEspera) {
-            avisos.push(
-              `NSU em dia — DistDFe não trará notas novas agora. Use “Triar / Processar” ou aguarde ${min} min e sincronize de novo.`,
-            )
-          }
-          // Só marca erro duro se ainda há backlog NSU; em dia o 656 é só throttle.
-          erro = !nsuEmDiaEspera
-        } else {
-          avisos.push(
-            `A SEFAZ de ${nomeAmbiente(ambiente)} já foi consultada. Próxima busca em ${min} min · NSU ${nsuPad(ult)} de ${nsuPad(max)}.`,
-          )
-        }
-        if (Number(ult) < Number(max)) aindaHaBacklog = true
-        // Enquanto espera DistDFe, ainda registra Ciência / tenta XML de resumos já gravados.
-        try {
-          const r = await completarXmlNotasResumoDaConta({
-            contaId,
-            produtorId: produtor.id,
-            certificadoPfx: produtor.certificadoPfx!,
-            certificadoSenha: produtor.certificadoSenha!,
-            documento: produtor.documento,
-            uf: produtor.uf || 'PA',
-            ambiente,
-            limite: 20,
-          })
-          xmlCompletos += r.baixadas + (r.saneadas || 0)
-          if (r.saneadas > 0) {
-            avisos.push(`${r.saneadas} NF-e com XML local liberada(s) para triagem.`)
-          }
-          if (r.baixadas > 0) {
-            avisos.push(
-              `${r.baixadas} XML(s) baixado(s) das notas em resumo (sem nova DistDFe).`,
-            )
-          }
-        } catch (falhaXml) {
-          avisos.push(traduzirErroCertificado(falhaXml, ctxCert))
-        }
-        continue
-      }
 
-      let ultNSU = cursor?.ultNSU || '000000000000000'
+      let ultNSU = nsuPad(cursor?.ultNSU || '000000000000000')
       let maxNSU = mesclarMaxNsu(cursor?.maxNSU, ultNSU)
       let nsuEmDia = false
       let lotesProdutor = 0
@@ -338,6 +384,23 @@ export async function sincronizarNotasContraSefaz(opcoes: {
           cStat: retorno.cStat,
         })
 
+        const nsuAlinhado = Number(ultNSU) >= Number(maxNSU)
+        // 656: cooldown imediato da conta. ult===max: grava NSU agora;
+        // o cooldown de “sem docs novos” é aplicado ao fim se não houver backlog.
+        const estadoConta = await persistirEstadoDfeConta(contaId, {
+          ultNSU,
+          maxNSU,
+          bloquear: retorno.cStat === '656',
+        })
+        if (retorno.cStat === '656' && estadoConta.dfeBloqueadoAte) {
+          bloqueado = true
+          liberadoEmIso = estadoConta.dfeBloqueadoAte.toISOString()
+          minutosRestantes656 = Math.max(
+            1,
+            Math.ceil((estadoConta.dfeBloqueadoAte.getTime() - Date.now()) / 60000),
+          )
+        }
+
         if (retorno.docsIgnorados > 0) {
           avisos.push(
             `${produtor.nome}: ${retorno.docsIgnorados} doc(s) DistDFe ignorado(s) neste lote (evento/gzip/não-NF-e).`,
@@ -378,20 +441,22 @@ export async function sincronizarNotasContraSefaz(opcoes: {
         }
 
         if (retorno.cStat === '656') {
-          minutosRestantes656 = 60
           avisos.push(
             formatarMsgSefaz({
               cStat: '656',
               novas: novasProdutor,
               ultNSU,
               maxNSU,
-              minutosRestantes: 60,
+              minutosRestantes: minutosRestantes656 || 62,
+              liberadoEm: estadoConta.dfeBloqueadoAte,
             }),
           )
-          erro = true
-          if (Number(ultNSU) < Number(maxNSU)) aindaHaBacklog = true
+          // 656 com NSU em dia = informativo; com backlog = erro.
+          erro = !nsuAlinhado
+          if (!nsuAlinhado) aindaHaBacklog = true
           break
         }
+
         if (retorno.cStat !== '138') {
           if (retorno.cStat === '137') {
             nsuEmDia = true
@@ -417,7 +482,9 @@ export async function sincronizarNotasContraSefaz(opcoes: {
           }
           break
         }
-        if (Number(retorno.ultNSU) >= Number(retorno.maxNSU)) {
+
+        // 138 com ult === max: fila esgotada neste produtor.
+        if (nsuAlinhado) {
           nsuEmDia = true
           avisos.push(
             formatarMsgSefaz({
@@ -432,7 +499,7 @@ export async function sincronizarNotasContraSefaz(opcoes: {
         }
       }
 
-      if (!nsuEmDia && Number(ultNSU) < Number(maxNSU)) {
+      if (!nsuEmDia && Number(ultNSU) < Number(maxNSU) && !bloqueado) {
         aindaHaBacklog = true
         avisos.push(
           formatarMsgSefaz({
@@ -446,8 +513,8 @@ export async function sincronizarNotasContraSefaz(opcoes: {
         )
       }
 
-      // Com NSU em dia, tenta baixar procNFe completo dos resumos (ciência + consChNFe)
-      if (nsuEmDia) {
+      // Com NSU em dia (ou após lotes), tenta baixar procNFe completo dos resumos.
+      if (nsuEmDia || lotesProdutor > 0) {
         try {
           const r = await completarXmlNotasResumoDaConta({
             contaId,
@@ -479,6 +546,24 @@ export async function sincronizarNotasContraSefaz(opcoes: {
     }
   }
 
+  // Sem backlog e sem 656 já aplicado: ultNSU === maxNSU → cooldown 62 min na conta.
+  if (!bloqueado && !aindaHaBacklog && lotesOk > 0) {
+    const estadoFinal = await persistirEstadoDfeConta(contaId, {
+      ultNSU: ultimoUltNSU,
+      maxNSU: ultimoMaxNSU,
+      bloquear: true,
+    })
+    if (estadoFinal.dfeBloqueadoAte) {
+      bloqueado = true
+      liberadoEmIso = estadoFinal.dfeBloqueadoAte.toISOString()
+      minutosRestantes656 = Math.max(
+        1,
+        Math.ceil((estadoFinal.dfeBloqueadoAte.getTime() - Date.now()) / 60000),
+      )
+      avisos.push(mensagemCooldown(ultimoUltNSU, ultimoMaxNSU, estadoFinal.dfeBloqueadoAte))
+    }
+  }
+
   const mensagemPrincipal =
     avisos.length > 0
       ? avisos.join(' · ')
@@ -495,16 +580,18 @@ export async function sincronizarNotasContraSefaz(opcoes: {
     return {
       ok: true,
       erro: false,
+      bloqueado,
       novas,
       xmlCompletos,
       ciencias,
       lotes: lotesOk,
-      aindaHaBacklog,
+      aindaHaBacklog: aindaHaBacklog && !bloqueado,
       cStat: ultimoCStat,
       xMotivo: ultimoXMotivo,
       ultNSU: ultimoUltNSU,
       maxNSU: ultimoMaxNSU,
       minutosRestantes: minutosRestantes656 || undefined,
+      liberadoEm: liberadoEmIso,
       mensagem: extra.length ? `${mensagemPrincipal} · ${extra.join(' · ')}.` : mensagemPrincipal,
     }
   }
@@ -512,16 +599,18 @@ export async function sincronizarNotasContraSefaz(opcoes: {
   return {
     ok: !erro,
     erro,
+    bloqueado,
     novas: 0,
     xmlCompletos: 0,
     ciencias,
     lotes: lotesOk,
-    aindaHaBacklog,
+    aindaHaBacklog: aindaHaBacklog && !bloqueado,
     cStat: ultimoCStat,
     xMotivo: ultimoXMotivo,
     ultNSU: ultimoUltNSU,
     maxNSU: ultimoMaxNSU,
     minutosRestantes: minutosRestantes656 || undefined,
+    liberadoEm: liberadoEmIso,
     mensagem: mensagemPrincipal,
   }
 }

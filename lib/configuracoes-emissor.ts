@@ -35,8 +35,15 @@ type RowConfig = {
   contadorNome: string | null
   contadorCnpj: string | null
   contadorEmail: string | null
+  ultNsuDfe?: string | null
+  maxNsuDfe?: string | null
+  dfeBloqueadoAte?: Date | null
   createdAt?: Date
   updatedAt?: Date
+}
+
+function nsuPadDto(valor: string | null | undefined): string {
+  return String(valor || '').replace(/\D/g, '').padStart(15, '0').slice(-15)
 }
 
 export function paraDto(row: RowConfig): ConfiguracaoEmissorDto {
@@ -54,34 +61,117 @@ export function paraDto(row: RowConfig): ConfiguracaoEmissorDto {
     contadorNome: row.contadorNome || '',
     contadorCnpj: row.contadorCnpj || '',
     contadorEmail: row.contadorEmail || '',
+    ultNsuDfe: nsuPadDto(row.ultNsuDfe),
+    maxNsuDfe: nsuPadDto(row.maxNsuDfe),
+    dfeBloqueadoAte: row.dfeBloqueadoAte ? row.dfeBloqueadoAte.toISOString() : null,
     createdAt: row.createdAt?.toISOString(),
     updatedAt: row.updatedAt?.toISOString(),
   }
 }
 
+async function maiorNumeroNfeNoBanco(contaId: string, serie: number): Promise<number> {
+  const agg = await prisma.notaFiscal.aggregate({
+    where: { contaId, serie, origemNota: 'EMITIDA' },
+    _max: { numeroNota: true },
+  })
+  return limitarNumero(Number(agg._max.numeroNota) || 0, 0)
+}
+
+async function maiorNumeroMdfeNoBanco(contaId: string, serie: number): Promise<number> {
+  const rows = await prisma.notaFiscal.findMany({
+    where: { contaId, origemNota: 'EMITIDA' },
+    select: { payload: true },
+  })
+  let maior = 0
+  for (const row of rows) {
+    try {
+      const payload = JSON.parse(row.payload) as {
+        manifesto?: { serie?: number; numero?: number; status?: string }
+      }
+      const m = payload.manifesto
+      if (!m || Number(m.serie) !== serie || !(Number(m.numero) >= 1)) continue
+      const status = String(m.status || '').toUpperCase()
+      if (status && !['AUTORIZADO', 'ENCERRADO', 'CANCELADO'].includes(status)) continue
+      const n = Math.floor(Number(m.numero))
+      if (n > maior) maior = n
+    } catch {
+      /* payload inválido */
+    }
+  }
+  return maior
+}
+
+type DadosCreate = {
+  id: string
+  serieAtual: number
+  ultimoNumeroNfe: number
+  serieMdfe: number
+  ultimoNumeroMdfe: number
+  ambienteSefaz: number
+  aliquotaFunrural: number
+  contadorNome: string
+  contadorCnpj: string
+  contadorEmail: string
+}
+
+async function dadosIniciaisConta(id: string): Promise<DadosCreate> {
+  const base =
+    id === CONTA_PADRAO
+      ? null
+      : await prisma.configuracaoEmissor.findUnique({ where: { id: CONTA_PADRAO } })
+  const serieAtual = limitarSerie(base?.serieAtual ?? 920)
+  const serieMdfe = limitarSerie(
+    (base as { serieMdfe?: number } | null)?.serieMdfe ?? base?.serieAtual ?? 920,
+  )
+  return {
+    id,
+    serieAtual,
+    ultimoNumeroNfe: 0,
+    serieMdfe,
+    ultimoNumeroMdfe: 0,
+    ambienteSefaz: base?.ambienteSefaz === 2 ? 2 : 1,
+    aliquotaFunrural: Number(base?.aliquotaFunrural) >= 0 ? Number(base?.aliquotaFunrural) : 1.5,
+    contadorNome: '',
+    contadorCnpj: '',
+    contadorEmail: '',
+  }
+}
+
+/**
+ * Garante a linha da conta (id = contaId) e sincroniza último nº com o maior
+ * já emitido no banco quando a config ainda está em 0 / abaixo do banco.
+ */
 export async function obterConfiguracaoEmissor(contaId?: string | null): Promise<ConfiguracaoEmissorDto> {
   const id = idDaConta(contaId)
-  const existente = await prisma.configuracaoEmissor.findUnique({ where: { id } })
-  if (existente) return paraDto(existente)
-  // Conta isolada: herda ambiente/série da conta principal, mas numeração começa do zero.
-  const base = id === CONTA_PADRAO
-    ? null
-    : await prisma.configuracaoEmissor.findUnique({ where: { id: CONTA_PADRAO } })
-  const criado = await prisma.configuracaoEmissor.create({
-    data: {
-      id,
-      serieAtual: base?.serieAtual ?? 920,
-      ultimoNumeroNfe: 0,
-      serieMdfe: (base as { serieMdfe?: number } | null)?.serieMdfe ?? base?.serieAtual ?? 920,
-      ultimoNumeroMdfe: 0,
-      ambienteSefaz: base?.ambienteSefaz ?? 1,
-      aliquotaFunrural: base?.aliquotaFunrural ?? 1.5,
-      contadorNome: '',
-      contadorCnpj: '',
-      contadorEmail: '',
-    },
+  const iniciais = await dadosIniciaisConta(id)
+  let row = await prisma.configuracaoEmissor.upsert({
+    where: { id },
+    create: iniciais,
+    update: {},
   })
-  return paraDto(criado)
+
+  const serieNfe = limitarSerie(row.serieAtual)
+  const serieMdfe = limitarSerie(row.serieMdfe ?? row.serieAtual)
+  const [maxNfe, maxMdfe] = await Promise.all([
+    maiorNumeroNfeNoBanco(id, serieNfe),
+    maiorNumeroMdfeNoBanco(id, serieMdfe),
+  ])
+
+  const ultimoNfe = Math.max(limitarNumero(row.ultimoNumeroNfe, 0), maxNfe)
+  const ultimoMdfe = Math.max(limitarNumero(row.ultimoNumeroMdfe ?? 0, 0), maxMdfe)
+
+  if (ultimoNfe !== row.ultimoNumeroNfe || ultimoMdfe !== (row.ultimoNumeroMdfe ?? 0)) {
+    row = await prisma.configuracaoEmissor.update({
+      where: { id },
+      data: {
+        ultimoNumeroNfe: ultimoNfe,
+        ultimoNumeroMdfe: ultimoMdfe,
+        serieMdfe,
+      },
+    })
+  }
+
+  return paraDto(row)
 }
 
 export async function atualizarConfiguracaoEmissor(
@@ -100,14 +190,25 @@ export async function atualizarConfiguracaoEmissor(
   contaId?: string | null,
 ): Promise<ConfiguracaoEmissorDto> {
   const id = idDaConta(contaId)
-  await obterConfiguracaoEmissor(id)
+  const iniciais = await dadosIniciaisConta(id)
+
   const data: Record<string, unknown> = {}
-  const serieNfe = patch.serieNfe ?? patch.serieAtual
-  if (serieNfe != null) data.serieAtual = limitarSerie(Number(serieNfe))
-  if (patch.ultimoNumeroNfe != null) data.ultimoNumeroNfe = limitarNumero(Number(patch.ultimoNumeroNfe), 0)
-  if (patch.serieMdfe != null) data.serieMdfe = limitarSerie(Number(patch.serieMdfe))
-  if (patch.ultimoNumeroMdfe != null) data.ultimoNumeroMdfe = limitarNumero(Number(patch.ultimoNumeroMdfe), 0)
-  if (patch.ambienteSefaz != null) data.ambienteSefaz = Number(patch.ambienteSefaz) === 2 ? 2 : 1
+  const serieNfePatch = patch.serieNfe ?? patch.serieAtual
+  if (serieNfePatch != null && Number.isFinite(Number(serieNfePatch))) {
+    data.serieAtual = limitarSerie(Number(serieNfePatch))
+  }
+  if (patch.ultimoNumeroNfe != null && Number.isFinite(Number(patch.ultimoNumeroNfe))) {
+    data.ultimoNumeroNfe = limitarNumero(Number(patch.ultimoNumeroNfe), 0)
+  }
+  if (patch.serieMdfe != null && Number.isFinite(Number(patch.serieMdfe))) {
+    data.serieMdfe = limitarSerie(Number(patch.serieMdfe))
+  }
+  if (patch.ultimoNumeroMdfe != null && Number.isFinite(Number(patch.ultimoNumeroMdfe))) {
+    data.ultimoNumeroMdfe = limitarNumero(Number(patch.ultimoNumeroMdfe), 0)
+  }
+  if (patch.ambienteSefaz != null && Number.isFinite(Number(patch.ambienteSefaz))) {
+    data.ambienteSefaz = Number(patch.ambienteSefaz) === 2 ? 2 : 1
+  }
   if (patch.aliquotaFunrural != null) {
     const aliq = Number(patch.aliquotaFunrural)
     data.aliquotaFunrural = Number.isFinite(aliq) && aliq >= 0 ? aliq : 0
@@ -116,11 +217,27 @@ export async function atualizarConfiguracaoEmissor(
   if (patch.contadorCnpj != null) data.contadorCnpj = String(patch.contadorCnpj).replace(/\D/g, '')
   if (patch.contadorEmail != null) data.contadorEmail = String(patch.contadorEmail).trim()
 
-  const atualizado = await prisma.configuracaoEmissor.update({
+  const createData: DadosCreate = {
+    ...iniciais,
+    ...(data.serieAtual != null ? { serieAtual: Number(data.serieAtual) } : {}),
+    ...(data.ultimoNumeroNfe != null ? { ultimoNumeroNfe: Number(data.ultimoNumeroNfe) } : {}),
+    ...(data.serieMdfe != null ? { serieMdfe: Number(data.serieMdfe) } : {}),
+    ...(data.ultimoNumeroMdfe != null ? { ultimoNumeroMdfe: Number(data.ultimoNumeroMdfe) } : {}),
+    ...(data.ambienteSefaz != null ? { ambienteSefaz: Number(data.ambienteSefaz) } : {}),
+    ...(data.aliquotaFunrural != null ? { aliquotaFunrural: Number(data.aliquotaFunrural) } : {}),
+    ...(data.contadorNome != null ? { contadorNome: String(data.contadorNome) } : {}),
+    ...(data.contadorCnpj != null ? { contadorCnpj: String(data.contadorCnpj) } : {}),
+    ...(data.contadorEmail != null ? { contadorEmail: String(data.contadorEmail) } : {}),
+  }
+
+  await prisma.configuracaoEmissor.upsert({
     where: { id },
-    data,
+    create: createData,
+    update: data,
   })
-  return paraDto(atualizado)
+
+  // Após gravar, alinha com o máximo já emitido (não deixa cair abaixo do banco).
+  return obterConfiguracaoEmissor(id)
 }
 
 /** Reserva o próximo número livre na série desta conta (`max(último, banco) + 1`). */
@@ -130,30 +247,22 @@ export async function reservarNumeroNfeEmissor(opcoes?: {
   numerosUsados?: Set<number> | number[]
 }): Promise<{ serie: number; numero: number }> {
   const id = idDaConta(opcoes?.contaId)
-  return prisma.$transaction(async (tx) => {
-    let row = await tx.configuracaoEmissor.findUnique({ where: { id } })
-    if (!row) {
-      row = await tx.configuracaoEmissor.create({ data: { id } })
-    }
-
-    const serie =
-      opcoes?.seriePreferida && Number.isInteger(opcoes.seriePreferida) && opcoes.seriePreferida >= 1
-        ? limitarSerie(opcoes.seriePreferida)
-        : limitarSerie(row.serieAtual)
-
-    const usados = normalizarUsados(opcoes?.numerosUsados)
-    const numero = proximoNumeroLivre(limitarNumero(row.ultimoNumeroNfe, 0), usados)
-
-    await tx.configuracaoEmissor.update({
-      where: { id },
-      data: {
-        serieAtual: serie,
-        ultimoNumeroNfe: Math.min(999_999_999, numero),
-      },
-    })
-
-    return { serie, numero }
-  })
+  const atuais = await obterConfiguracaoEmissor(id)
+  const serie =
+    opcoes?.seriePreferida && Number.isInteger(opcoes.seriePreferida) && opcoes.seriePreferida >= 1
+      ? limitarSerie(opcoes.seriePreferida)
+      : limitarSerie(atuais.serieNfe)
+  const usados = normalizarUsados(opcoes?.numerosUsados)
+  const maxBanco = await maiorNumeroNfeNoBanco(id, serie)
+  const numero = proximoNumeroLivre(
+    Math.max(limitarNumero(atuais.ultimoNumeroNfe, 0), maxBanco),
+    usados,
+  )
+  await atualizarConfiguracaoEmissor(
+    { serieNfe: serie, ultimoNumeroNfe: Math.min(999_999_999, numero) },
+    id,
+  )
+  return { serie, numero }
 }
 
 export async function reservarNumeroMdfeEmissor(opcoes?: {
@@ -162,32 +271,22 @@ export async function reservarNumeroMdfeEmissor(opcoes?: {
   numerosUsados?: Set<number> | number[]
 }): Promise<{ serie: number; numero: number }> {
   const id = idDaConta(opcoes?.contaId)
-  return prisma.$transaction(async (tx) => {
-    let row = await tx.configuracaoEmissor.findUnique({ where: { id } })
-    if (!row) {
-      row = await tx.configuracaoEmissor.create({ data: { id } })
-    }
-
-    const serieCfg = (row as RowConfig).serieMdfe ?? row.serieAtual
-    const ultimoCfg = (row as RowConfig).ultimoNumeroMdfe ?? 0
-    const serie =
-      opcoes?.seriePreferida && Number.isInteger(opcoes.seriePreferida) && opcoes.seriePreferida >= 1
-        ? limitarSerie(opcoes.seriePreferida)
-        : limitarSerie(serieCfg)
-
-    const usados = normalizarUsados(opcoes?.numerosUsados)
-    const numero = proximoNumeroLivre(limitarNumero(ultimoCfg, 0), usados)
-
-    await tx.configuracaoEmissor.update({
-      where: { id },
-      data: {
-        serieMdfe: serie,
-        ultimoNumeroMdfe: Math.min(999_999_999, numero),
-      },
-    })
-
-    return { serie, numero }
-  })
+  const atuais = await obterConfiguracaoEmissor(id)
+  const serie =
+    opcoes?.seriePreferida && Number.isInteger(opcoes.seriePreferida) && opcoes.seriePreferida >= 1
+      ? limitarSerie(opcoes.seriePreferida)
+      : limitarSerie(atuais.serieMdfe)
+  const usados = normalizarUsados(opcoes?.numerosUsados)
+  const maxBanco = await maiorNumeroMdfeNoBanco(id, serie)
+  const numero = proximoNumeroLivre(
+    Math.max(limitarNumero(atuais.ultimoNumeroMdfe, 0), maxBanco),
+    usados,
+  )
+  await atualizarConfiguracaoEmissor(
+    { serieMdfe: serie, ultimoNumeroMdfe: Math.min(999_999_999, numero) },
+    id,
+  )
+  return { serie, numero }
 }
 
 function normalizarUsados(valor?: Set<number> | number[]): Set<number> {

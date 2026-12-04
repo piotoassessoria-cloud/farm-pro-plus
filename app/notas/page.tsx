@@ -36,7 +36,7 @@ export default function NotasPage() {
           </div>
         }
       >
-        <div className="mt-5">
+        <div className="mt-5 min-w-0">
           <InvoicesPanel />
         </div>
       </Suspense>

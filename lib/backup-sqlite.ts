@@ -329,6 +329,11 @@ export async function restaurarBackupSqlite(backup: Partial<BackupSqlite> & Reco
             contadorNome: String(configuracaoEmissor.contadorNome || ''),
             contadorCnpj: String(configuracaoEmissor.contadorCnpj || ''),
             contadorEmail: String(configuracaoEmissor.contadorEmail || ''),
+            ultNsuDfe: String(configuracaoEmissor.ultNsuDfe || '000000000000000'),
+            maxNsuDfe: String(configuracaoEmissor.maxNsuDfe || '000000000000000'),
+            dfeBloqueadoAte: configuracaoEmissor.dfeBloqueadoAte
+              ? asDate(configuracaoEmissor.dfeBloqueadoAte)
+              : null,
           },
         })
       }

@@ -1,13 +1,9 @@
-import https from 'node:https'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import tls from 'node:tls'
 import { gunzipSync } from 'node:zlib'
 import { nomeAmbiente, tpAmbDe, type Ambiente } from '@/lib/ambiente'
 import { abrirCertificado, certificadoConfere, traduzirErroCertificado } from './certificado'
+import { mensagemRedeSefaz, postarSefaz } from './https-sefaz'
 
 const ACAO = 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeDistribuicaoDFe/nfeDistDFeInteresse'
-const AUTORIDADES = [...tls.rootCertificates, readFileSync(join(process.cwd(), 'lib/nfe/icp-brasil-v10.pem'), 'utf8')]
 const CODIGO_UF: Record<string, string> = {
   AC: '12', AL: '27', AP: '16', AM: '13', BA: '29', CE: '23', DF: '53', ES: '32', GO: '52',
   MA: '21', MT: '51', MS: '50', MG: '31', PA: '15', PB: '25', PR: '41', PE: '26', PI: '22',
@@ -93,7 +89,13 @@ export async function consultarDistribuicao(pedido: PedidoDistribuicao): Promise
         : `<distNSU><ultNSU>${nsu(pedido.ultNSU || '')}</ultNSU></distNSU>`
     const dist = `<distDFeInt xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><tpAmb>${tpAmbDe(ambiente)}</tpAmb><cUFAutor>${CODIGO_UF[uf] || '15'}</cUFAutor><${tagDocumento}>${documento}</${tagDocumento}>${consulta}</distDFeInt>`
     const envelope = `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><nfeDistDFeInteresse xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeDistribuicaoDFe"><nfeDadosMsg>${dist}</nfeDadosMsg></nfeDistDFeInteresse></soap12:Body></soap12:Envelope>`
-    const resposta = await postar(urlDistribuicao(ambiente), envelope, certificado.chavePem, certificado.cadeiaPem)
+    const resposta = await postarSefaz({
+      url: urlDistribuicao(ambiente),
+      acao: ACAO,
+      xml: envelope,
+      chavePem: certificado.chavePem,
+      cadeiaPem: certificado.cadeiaPem,
+    })
     const cStat = texto(resposta, 'cStat')
     const xMotivo = texto(resposta, 'xMotivo') || texto(resposta, 'Reason') || texto(resposta, 'faultstring') || 'A SEFAZ respondeu sem motivo.'
     const ultNSU = nsu(texto(resposta, 'ultNSU') || pedido.ultNSU || '')
@@ -234,45 +236,6 @@ function atributo(textoAtributos: string, nome: string): string {
   return textoAtributos.match(new RegExp(`${nome}="([^"]*)"`))?.[1] || ''
 }
 
-function postar(url: string, xml: string, chavePem: string, cadeiaPem: string): Promise<string> {
-  const destino = new URL(url)
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      {
-        hostname: destino.hostname,
-        path: `${destino.pathname}${destino.search}`,
-        method: 'POST',
-        key: chavePem,
-        cert: cadeiaPem,
-        ca: AUTORIDADES,
-        minVersion: 'TLSv1.2',
-        headers: {
-          'Content-Type': `application/soap+xml; charset=utf-8; action="${ACAO}"`,
-          'Content-Length': Buffer.byteLength(xml),
-        },
-        timeout: 60_000,
-      },
-      (res) => {
-        const partes: Buffer[] = []
-        res.on('data', (parte: Buffer) => partes.push(parte))
-        res.on('end', () => {
-          const corpo = Buffer.concat(partes).toString('utf8')
-          if ((res.statusCode ?? 500) >= 400) {
-            const motivo = texto(corpo, 'Reason') || texto(corpo, 'faultstring')
-            reject(new Error(motivo ? `A SEFAZ respondeu HTTP ${res.statusCode}: ${motivo}` : `A SEFAZ respondeu HTTP ${res.statusCode}.`))
-            return
-          }
-          resolve(corpo)
-        })
-      },
-    )
-    req.on('timeout', () => req.destroy(new Error('A SEFAZ não respondeu a tempo.')))
-    req.on('error', reject)
-    req.write(xml)
-    req.end()
-  })
-}
-
 function textos(xml: string, nome: string): string[] {
   return [...xml.matchAll(new RegExp(`<(?:\\w+:)?${nome}[^>]*>([^<]*)</(?:\\w+:)?${nome}>`, 'g'))].map((item) =>
     item[1] ? decode(item[1].trim()) : '',
@@ -292,10 +255,5 @@ function decode(valor: string): string {
 }
 
 function mensagemRede(error: unknown, ambiente: Ambiente): string {
-  const lugar = nomeAmbiente(ambiente)
-  const textoErro = error instanceof Error ? error.message : ''
-  if (/timeout|tempo|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(textoErro)) return `A SEFAZ de ${lugar} não respondeu.`
-  if (textoErro.startsWith('A SEFAZ')) return textoErro
-  const detalhe = textoErro.split('\n')[0]?.trim()
-  return detalhe ? `Não foi possível conectar à SEFAZ de ${lugar}. ${detalhe}` : `Não foi possível conectar à SEFAZ de ${lugar}.`
+  return mensagemRedeSefaz(error, nomeAmbiente(ambiente))
 }

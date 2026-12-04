@@ -22,6 +22,7 @@ let emCurso: Promise<{ mensagem: string; erro: boolean }> | null = null
 export type ResultadoBuscaContra = {
   mensagem: string
   erro: boolean
+  bloqueado?: boolean
   aindaHaBacklog?: boolean
   novas?: number
   xmlCompletos?: number
@@ -31,6 +32,7 @@ export type ResultadoBuscaContra = {
   ultNSU?: string
   maxNSU?: string
   minutosRestantes?: number
+  liberadoEm?: string | null
   lotes?: number
 }
 
@@ -47,6 +49,7 @@ export function buscarNotasContra(): Promise<ResultadoBuscaContra> {
         mensagem?: string
         erro?: boolean
         ok?: boolean
+        bloqueado?: boolean
         aindaHaBacklog?: boolean
         novas?: number
         xmlCompletos?: number
@@ -56,12 +59,14 @@ export function buscarNotasContra(): Promise<ResultadoBuscaContra> {
         ultNSU?: string
         maxNSU?: string
         minutosRestantes?: number
+        liberadoEm?: string | null
         lotes?: number
       }
       return {
         mensagem: json.mensagem || (res.ok ? 'Consulta concluída.' : 'Falha na consulta SEFAZ.'),
         erro: Boolean(json.erro) || !res.ok,
-        aindaHaBacklog: Boolean(json.aindaHaBacklog),
+        bloqueado: Boolean(json.bloqueado),
+        aindaHaBacklog: Boolean(json.aindaHaBacklog) && !json.bloqueado,
         novas: Number(json.novas) || 0,
         xmlCompletos: Number(json.xmlCompletos) || 0,
         ciencias: Number(json.ciencias) || 0,
@@ -70,6 +75,7 @@ export function buscarNotasContra(): Promise<ResultadoBuscaContra> {
         ultNSU: json.ultNSU || '',
         maxNSU: json.maxNSU || '',
         minutosRestantes: json.minutosRestantes ? Number(json.minutosRestantes) : undefined,
+        liberadoEm: json.liberadoEm || null,
         lotes: Number(json.lotes) || 0,
       }
     } catch {

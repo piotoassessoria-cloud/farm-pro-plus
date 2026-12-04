@@ -87,13 +87,16 @@ export function NumeracaoScreen() {
     }
     try {
       await gravarNumeracao(linha)
-      const atualizada = numeracaoDo(produtor.documento)
+      // Releitura no servidor (conta ativa) — evita cache local desatualizado após Salvar.
+      const atualizada = await carregarNumeracaoDo(produtor.documento)
       setLinhas((atual) => ({ ...atual, [produtor.id]: atualizada }))
       const nfe = proximoLivre(produtor.documento, atualizada.serie, 'nfe', atualizada.proximoNfe)
       const mdfe = proximoLivre(produtor.documento, atualizada.serieMdfe, 'mdfe', atualizada.proximoMdfe)
       setAvisoErro(false)
       setAviso(
-        `Numeração salva. Próxima NF-e: série ${atualizada.serie} nº ${nfe.toLocaleString('pt-BR')}. ` +
+        `Numeração salva. Último NF-e: ${atualizada.ultimoNfe.toLocaleString('pt-BR')} · ` +
+          `último MDF-e: ${atualizada.ultimoMdfe.toLocaleString('pt-BR')}. ` +
+          `Próxima NF-e: série ${atualizada.serie} nº ${nfe.toLocaleString('pt-BR')}. ` +
           `Próximo MDF-e: série ${atualizada.serieMdfe} nº ${mdfe.toLocaleString('pt-BR')}.`,
       )
     } catch (error) {

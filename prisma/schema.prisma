@@ -60,6 +60,12 @@ model ConfiguracaoEmissor {
   contadorNome     String?  @default("")
   contadorCnpj     String?  @default("")
   contadorEmail    String?  @default("")
+  /// Último NSU DistDFe (NFeDistribuicaoDFe) desta conta — nunca reinicia do 0.
+  ultNsuDfe        String   @default("000000000000000")
+  /// Maior NSU informado pela SEFAZ nesta conta.
+  maxNsuDfe        String   @default("000000000000000")
+  /// Cooldown DistDFe (cStat 656 ou ultNSU === maxNSU). Sem consulta automática.
+  dfeBloqueadoAte  DateTime?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 }

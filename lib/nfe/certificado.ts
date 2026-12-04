@@ -95,6 +95,12 @@ export function traduzirErroCertificado(
       ? `Certificado A1 de ${nome} expirou em ${validade}. Atualize o arquivo .pfx para consultar a SEFAZ.`
       : `Certificado A1 de ${nome} está vencido. Atualize o arquivo .pfx para consultar a SEFAZ.`
   }
+  if (/unable to get local issuer|UNABLE_TO_GET_ISSUER_CERT/i.test(bruto)) {
+    return (
+      `Falha SSL com a SEFAZ usando o A1 de ${nome}: cadeia de certificados incompleta. ` +
+      `Reinicie o servidor após atualizar o Farm Pro+. Se persistir, reexporte o .pfx com os intermediários.`
+    )
+  }
   if (/TLS|SSL|ECONNRESET|socket hang up|UNABLE_TO_VERIFY|certificate/i.test(bruto)) {
     return `Falha de conexão segura (TLS/SSL) com a SEFAZ usando o A1 de ${nome}. Verifique o certificado e a rede.`
   }

@@ -111,16 +111,53 @@ async function salvar(request: Request) {
   )
 }
 
+function numeroOpcional(valor: unknown): number | undefined {
+  if (valor == null || valor === '') return undefined
+  const n = Number(valor)
+  return Number.isFinite(n) ? n : undefined
+}
+
 async function salvarComCorpo(obj: Record<string, unknown>, contaId: string) {
   try {
+    if (!String(contaId || '').trim()) {
+      return jsonErro(400, 'Conta ativa não identificada para gravar a numeração.')
+    }
     const patch: Parameters<typeof atualizarConfiguracaoEmissor>[0] = {}
-    if ('serieAtual' in obj) patch.serieAtual = Number(obj.serieAtual)
-    if ('serieNfe' in obj) patch.serieNfe = Number(obj.serieNfe)
-    if ('ultimoNumeroNfe' in obj) patch.ultimoNumeroNfe = Number(obj.ultimoNumeroNfe)
-    if ('serieMdfe' in obj) patch.serieMdfe = Number(obj.serieMdfe)
-    if ('ultimoNumeroMdfe' in obj) patch.ultimoNumeroMdfe = Number(obj.ultimoNumeroMdfe)
-    if ('ambienteSefaz' in obj) patch.ambienteSefaz = Number(obj.ambienteSefaz)
-    if ('aliquotaFunrural' in obj) patch.aliquotaFunrural = Number(obj.aliquotaFunrural)
+    if ('serieAtual' in obj) {
+      const n = numeroOpcional(obj.serieAtual)
+      if (n == null) return jsonErro(400, 'Série NF-e inválida.')
+      patch.serieAtual = n
+    }
+    if ('serieNfe' in obj) {
+      const n = numeroOpcional(obj.serieNfe)
+      if (n == null) return jsonErro(400, 'Série NF-e inválida.')
+      patch.serieNfe = n
+    }
+    if ('ultimoNumeroNfe' in obj) {
+      const n = numeroOpcional(obj.ultimoNumeroNfe)
+      if (n == null || n < 0) return jsonErro(400, 'Último nº NF-e inválido.')
+      patch.ultimoNumeroNfe = n
+    }
+    if ('serieMdfe' in obj) {
+      const n = numeroOpcional(obj.serieMdfe)
+      if (n == null) return jsonErro(400, 'Série MDF-e inválida.')
+      patch.serieMdfe = n
+    }
+    if ('ultimoNumeroMdfe' in obj) {
+      const n = numeroOpcional(obj.ultimoNumeroMdfe)
+      if (n == null || n < 0) return jsonErro(400, 'Último nº MDF-e inválido.')
+      patch.ultimoNumeroMdfe = n
+    }
+    if ('ambienteSefaz' in obj) {
+      const n = numeroOpcional(obj.ambienteSefaz)
+      if (n == null) return jsonErro(400, 'Ambiente SEFAZ inválido.')
+      patch.ambienteSefaz = n
+    }
+    if ('aliquotaFunrural' in obj) {
+      const n = numeroOpcional(obj.aliquotaFunrural)
+      if (n == null) return jsonErro(400, 'Alíquota Funrural inválida.')
+      patch.aliquotaFunrural = n
+    }
     if ('contadorNome' in obj) patch.contadorNome = String(obj.contadorNome ?? '')
     if ('contadorCnpj' in obj) patch.contadorCnpj = String(obj.contadorCnpj ?? '')
     if ('contadorEmail' in obj) patch.contadorEmail = String(obj.contadorEmail ?? '')

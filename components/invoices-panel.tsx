@@ -113,7 +113,12 @@ export function InvoicesPanel() {
     const resultado = await buscarNotasContra()
     await carregarContra()
     setAvisoContra(resultado.mensagem)
-    setAvisoErro(resultado.erro || resultado.cStat === '656')
+    // Cooldown / 656 com NSU em dia = aviso informativo (verde), não erro vermelho.
+    setAvisoErro(
+      Boolean(resultado.erro) &&
+        !resultado.bloqueado &&
+        resultado.cStat !== 'COOLDOWN',
+    )
     setBuscandoContra(false)
   }
 
@@ -177,7 +182,7 @@ export function InvoicesPanel() {
   }, [rows])
 
   return (
-    <Box className="overflow-hidden">
+    <Box className="min-w-0 overflow-hidden">
       <div
         role="tablist"
         aria-label="Origem das notas"
@@ -208,7 +213,7 @@ export function InvoicesPanel() {
         })}
       </div>
 
-      <div className="flex flex-col gap-3 p-3 sm:gap-4 sm:p-5">
+      <div className="flex min-w-0 flex-col gap-3 p-3 sm:gap-4 sm:p-5">
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           <label className="relative w-full min-w-0 sm:w-72">
             <span className="sr-only">Pesquisar por cliente, produtor, CPF ou IE</span>

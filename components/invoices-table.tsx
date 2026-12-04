@@ -1136,38 +1136,38 @@ export function InvoicesTable({
         )}
       </div>
 
-      {/* Web / desktop: tabela com scroll horizontal seguro no container */}
-      <div className="hidden max-h-[560px] max-w-full min-w-0 overflow-x-auto overflow-y-auto overscroll-x-contain sm:block">
-      <table className="w-full min-w-[880px] border-collapse text-sm">
+      {/* Web / desktop: tabela fluida (sem min-width → sem rolagem horizontal) */}
+      <div className="hidden max-h-[560px] max-w-full min-w-0 overflow-x-hidden overflow-y-auto sm:block">
+      <table className="w-full table-fixed border-collapse text-sm">
         <colgroup>
+          <col className="w-9" />
+          <col className="w-[5.25rem]" />
+          <col className="w-[6.75rem]" />
+          <col />
+          <col />
+          <col className="w-[9%]" />
+          <col className="w-[6.5rem]" />
+          <col className="w-[8.5rem]" />
+          <col className="w-[6.75rem]" />
           <col className="w-10" />
-          <col />
-          <col />
-          <col />
-          <col />
-          <col />
-          <col />
-          <col className="w-[9.75rem]" />
-          <col />
-          <col className="w-11" />
         </colgroup>
         <thead className="sticky top-0 z-10 bg-white">
           <tr className="border-b border-[#e3e6e4] text-left text-[12px] font-black text-[#2b2f2d]">
-            <th scope="col" className="px-2 py-3">
+            <th scope="col" className="px-1.5 py-3">
               <Checkbox checked={allSelected} onChange={toggleAll} label="Selecionar todas as notas" />
             </th>
             {headers.map((h) => (
-              <th key={h} scope="col" className="truncate border-l border-[#e3e6e4] px-2 py-3">
+              <th key={h} scope="col" className="truncate border-l border-[#e3e6e4] px-1.5 py-3">
                 {h}
               </th>
             ))}
-            <th scope="col" className="border-l border-[#e3e6e4] px-2 py-3 text-right">
+            <th scope="col" className="border-l border-[#e3e6e4] px-1.5 py-3 text-right">
               Valor
             </th>
-            <th scope="col" className="border-l border-[#e3e6e4] px-2 py-3">
+            <th scope="col" className="border-l border-[#e3e6e4] px-1 py-3">
               <span className="sr-only">Indicadores</span>
             </th>
-            <th scope="col" className="truncate px-2 py-3 text-right">
+            <th scope="col" className="truncate px-1.5 py-3 text-right">
               Situação
             </th>
             <th scope="col" className="border-l border-[#e3e6e4] px-1 py-3 text-center">
@@ -1193,20 +1193,20 @@ export function InvoicesTable({
                   isSelected ? 'bg-[#f0f8f2]' : 'hover:bg-[#f7f9f8]'
                 }`}
               >
-                <td className="px-2 py-3">
+                <td className="px-1.5 py-3">
                   <Checkbox
                     checked={isSelected}
                     onChange={() => toggle(inv.id)}
                     label={`Selecionar nota ${inv.numero}`}
                   />
                 </td>
-                <td className="truncate px-2 py-3 tabular-nums" title={inv.dataEmissao}>
+                <td className="truncate px-1.5 py-3 tabular-nums" title={inv.dataEmissao}>
                   {inv.dataEmissao}
                 </td>
-                <td className="px-2 py-3 tabular-nums" title={`${inv.serie} / ${inv.numero}`}>
-                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                <td className="min-w-0 px-1.5 py-3 tabular-nums" title={`${inv.serie} / ${inv.numero}`}>
+                  <span className="flex min-w-0 items-center gap-1">
                     <BadgeModelo modelo={inv.modeloDocumento} />
-                    <span className="truncate">{inv.serie} / {inv.numero}</span>
+                    <span className="min-w-0 truncate">{inv.serie}/{inv.numero}</span>
                   </span>
                   {inv.modeloDocumento === '57' && (inv.percursoCte || inv.placaCte) ? (
                     <span className="mt-0.5 block truncate text-[11px] text-[#5b625f]">
@@ -1214,11 +1214,11 @@ export function InvoicesTable({
                     </span>
                   ) : null}
                 </td>
-                <td className="truncate px-2 py-3" title={inv.cliente}>
+                <td className="min-w-0 truncate px-1.5 py-3" title={inv.cliente}>
                   {inv.cliente}
                 </td>
                 <td
-                  className="min-w-0 px-2 py-3"
+                  className="min-w-0 px-1.5 py-3"
                   title={[inv.emitente, inv.documento, inv.ie ? `IE ${inv.ie}` : ''].filter(Boolean).join(' · ')}
                 >
                   <span className="block truncate">{inv.emitente}</span>
@@ -1228,11 +1228,11 @@ export function InvoicesTable({
                     </span>
                   )}
                 </td>
-                <td className="truncate px-2 py-3" title={inv.propriedade}>
+                <td className="min-w-0 truncate px-1.5 py-3" title={inv.propriedade}>
                   {inv.propriedade}
                 </td>
                 <td
-                  className={`overflow-hidden truncate px-2 py-3 text-right font-bold tabular-nums ${
+                  className={`overflow-hidden truncate px-1.5 py-3 text-right font-bold tabular-nums ${
                     inv.tipo === 'receita' ? 'text-[#1fa34a]' : 'text-[#d93025]'
                   }`}
                   title={`${inv.tipo === 'despesa' ? '- ' : ''}${formatBRL(inv.valor)}`}
@@ -1240,12 +1240,12 @@ export function InvoicesTable({
                   {inv.tipo === 'despesa' && '- '}
                   {formatBRL(inv.valor)}
                 </td>
-                <td className="overflow-hidden px-1.5 py-3">
-                  <div className="mx-auto grid w-[9.25rem] grid-cols-[1.5rem_4.25rem_1.25rem_1.5rem] items-center justify-items-center gap-x-1">
+                <td className="overflow-hidden px-1 py-3">
+                  <div className="mx-auto grid w-full max-w-[8.25rem] grid-cols-[1.25rem_minmax(0,1fr)_1.1rem_1.25rem] items-center justify-items-center gap-x-0.5">
                     <span className="inline-flex size-6 items-center justify-center">
                       <IndicadorDetalheNota invoice={inv} onVisualizar={() => void visualizar(inv)} />
                     </span>
-                    <span className="inline-flex h-6 w-full items-center justify-center">
+                    <span className="inline-flex h-6 w-full min-w-0 items-center justify-center">
                       {inv.origem === 'contra' ? (
                         <IndicadorProcessamentoCompra
                           status={inv.statusProcessamento}
@@ -1273,9 +1273,9 @@ export function InvoicesTable({
                     </span>
                   </div>
                 </td>
-                <td className="px-1 py-3 text-right">
+                <td className="min-w-0 px-1 py-3 text-right">
                   <span
-                    className={`inline-flex max-w-full truncate rounded-full px-2.5 py-1 text-xs font-medium ${statusStyles[situacao]}`}
+                    className={`inline-flex max-w-full truncate rounded-full px-2 py-1 text-xs font-medium ${statusStyles[situacao]}`}
                     title={situacao}
                   >
                     {situacao}
@@ -1782,7 +1782,7 @@ function IndicadorProcessamentoCompra({
     return (
       <span
         title={rotulo}
-        className="inline-flex h-6 w-full max-w-[4.25rem] items-center justify-center gap-0.5 rounded-full bg-slate-200 px-1.5 text-[10px] font-bold whitespace-nowrap text-slate-700"
+        className="inline-flex h-6 w-full max-w-full items-center justify-center gap-0.5 rounded-full bg-slate-200 px-1 text-[10px] font-bold whitespace-nowrap text-slate-700"
       >
         <ShoppingCart className="size-3.5 shrink-0" aria-hidden="true" />
         Fora
@@ -1795,7 +1795,7 @@ function IndicadorProcessamentoCompra({
       title={rotulo}
       aria-label={rotulo}
       onClick={onRevisar}
-      className={`inline-flex h-6 w-full max-w-[4.25rem] items-center justify-center gap-0.5 rounded-full px-1.5 text-[10px] font-bold whitespace-nowrap ${
+      className={`inline-flex h-6 w-full max-w-full items-center justify-center gap-0.5 rounded-full px-1 text-[10px] font-bold whitespace-nowrap ${
         processada
           ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
           : status === 'EM_REVISAO'

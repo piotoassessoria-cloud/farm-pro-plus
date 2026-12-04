@@ -58,6 +58,9 @@ export async function migrarDadosEntreContas(deContaId: string, paraContaId: str
         contadorNome: origem.contadorNome || '',
         contadorCnpj: origem.contadorCnpj || '',
         contadorEmail: origem.contadorEmail || '',
+        ultNsuDfe: (origem as { ultNsuDfe?: string }).ultNsuDfe || '000000000000000',
+        maxNsuDfe: (origem as { maxNsuDfe?: string }).maxNsuDfe || '000000000000000',
+        dfeBloqueadoAte: (origem as { dfeBloqueadoAte?: Date | null }).dfeBloqueadoAte ?? null,
       },
       update: {
         serieAtual: origem.serieAtual,
@@ -69,6 +72,9 @@ export async function migrarDadosEntreContas(deContaId: string, paraContaId: str
         contadorNome: origem.contadorNome || '',
         contadorCnpj: origem.contadorCnpj || '',
         contadorEmail: origem.contadorEmail || '',
+        ultNsuDfe: (origem as { ultNsuDfe?: string }).ultNsuDfe || '000000000000000',
+        maxNsuDfe: (origem as { maxNsuDfe?: string }).maxNsuDfe || '000000000000000',
+        dfeBloqueadoAte: (origem as { dfeBloqueadoAte?: Date | null }).dfeBloqueadoAte ?? null,
       },
     })
   }

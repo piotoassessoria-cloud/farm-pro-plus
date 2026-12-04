@@ -23,7 +23,6 @@ import {
   PageHeader,
   StatusBadge,
   TD_LANCAMENTO,
-  TD_LANCAMENTO_ACOES,
   TD_LANCAMENTO_NUM,
   TH_LANCAMENTO,
   type StatusTone,
@@ -205,9 +204,14 @@ export default function ComprasPage() {
         rodadas += 1
         const r = await buscarNotasContra()
         ultimaMsg = r.mensagem
-        // 656 com NSU em dia não é falha dura — só throttle (servidor já marca erro=false).
-        ultimoErro = Boolean(r.erro)
-        aindaHaBacklog = Boolean(r.aindaHaBacklog) && !r.erro && r.cStat !== '656'
+        // Cooldown / 656 / NSU em dia: aviso informativo — não reconsulta DistDFe.
+        ultimoErro = Boolean(r.erro) && !r.bloqueado && r.cStat !== 'COOLDOWN'
+        aindaHaBacklog =
+          Boolean(r.aindaHaBacklog) &&
+          !r.erro &&
+          !r.bloqueado &&
+          r.cStat !== '656' &&
+          r.cStat !== 'COOLDOWN'
         setAvisoSefaz({
           texto: aindaHaBacklog ? `${r.mensagem} (rodada ${rodadas}/3…)` : r.mensagem,
           erro: ultimoErro,
@@ -553,50 +557,59 @@ export default function ComprasPage() {
                 </ListCard>
               ))}
             </ul>
-            <div className="hidden max-w-full min-w-0 overflow-x-auto overscroll-x-contain sm:block">
-              <table className="w-full min-w-[800px] border-collapse text-sm">
+            <div className="hidden max-w-full min-w-0 overflow-x-hidden sm:block">
+              <table className="w-full table-fixed border-collapse text-sm">
+                <colgroup>
+                  <col className="w-[5.5rem]" />
+                  <col className="w-[4.75rem]" />
+                  {escopo === 'todas' ? <col className="w-[7rem]" /> : null}
+                  <col />
+                  <col className="w-[6.25rem]" />
+                  <col className="w-[8.25rem]" />
+                  <col className="w-[9.5rem]" />
+                </colgroup>
                 <thead>
                   <tr className="border-b border-slate-200">
-                    <th className={TH_LANCAMENTO}>Data</th>
-                    <th className={TH_LANCAMENTO}>NF</th>
-                    {escopo === 'todas' ? <th className={TH_LANCAMENTO}>Fazenda</th> : null}
-                    <th className={TH_LANCAMENTO}>Emitente</th>
-                    <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
-                    <th className={TH_LANCAMENTO}>Status</th>
-                    <th className={`${TH_LANCAMENTO} text-right`}>Ação</th>
+                    <th className={`${TH_LANCAMENTO} px-2`}>Data</th>
+                    <th className={`${TH_LANCAMENTO} px-2`}>NF</th>
+                    {escopo === 'todas' ? <th className={`${TH_LANCAMENTO} px-2`}>Fazenda</th> : null}
+                    <th className={`${TH_LANCAMENTO} px-2`}>Emitente</th>
+                    <th className={`${TH_LANCAMENTO} px-2 text-right`}>Valor</th>
+                    <th className={`${TH_LANCAMENTO} px-2`}>Status</th>
+                    <th className={`${TH_LANCAMENTO} px-2 text-right`}>Ação</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtradas.map((n) => (
                     <tr key={n.chave} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
-                      <td className={`${TD_LANCAMENTO} whitespace-nowrap`}>{n.data}</td>
-                      <td className={`${TD_LANCAMENTO} tabular-nums`}>
+                      <td className={`${TD_LANCAMENTO} whitespace-nowrap px-2`}>{n.data}</td>
+                      <td className={`${TD_LANCAMENTO} px-2 tabular-nums`}>
                         {n.serie}/{n.numero}
                       </td>
                       {escopo === 'todas' ? (
-                        <td className={TD_LANCAMENTO}>
-                          <span className="rounded-full bg-[#e8f7ee] px-2 py-0.5 text-[11px] font-bold text-[#1a8f40]">
+                        <td className={`${TD_LANCAMENTO} min-w-0 px-2`}>
+                          <span className="block truncate rounded-full bg-[#e8f7ee] px-2 py-0.5 text-[11px] font-bold text-[#1a8f40]">
                             {n.nomeConta || '—'}
                           </span>
                         </td>
                       ) : null}
-                      <td className={`${TD_LANCAMENTO} max-w-[220px] truncate`} title={n.emitente}>
+                      <td className={`${TD_LANCAMENTO} min-w-0 truncate px-2`} title={n.emitente}>
                         {n.emitente}
                       </td>
-                      <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>
+                      <td className={`${TD_LANCAMENTO_NUM} px-2 font-semibold`}>
                         {formatBRL(n.valor)}
                       </td>
-                      <td className={TD_LANCAMENTO}>
+                      <td className={`${TD_LANCAMENTO} min-w-0 px-2`}>
                         <StatusBadge tone={toneStatusCompra(n.status, n.temXml)}>
                           {rotuloStatus(n.status, n.temXml)}
                         </StatusBadge>
                       </td>
-                      <td className={TD_LANCAMENTO_ACOES}>
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="min-w-0 px-2 py-2.5 text-right">
+                        <div className="flex flex-col items-stretch gap-1">
                           {!n.cancelada && n.temXml ? (
                             <button
                               type="button"
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#d5d8d6] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2b2f2d] hover:bg-[#f4f6f5]"
+                              className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[#d5d8d6] bg-white px-2 py-1.5 text-[11px] font-bold text-[#2b2f2d] hover:bg-[#f4f6f5]"
                               onClick={() => {
                                 const produtores = loadCadastro<ProdutorCadastro>(CAD_PRODUTORES_KEY, produtoresIniciais)
                                 const produtorId =
@@ -606,7 +619,7 @@ export default function ComprasPage() {
                               }}
                               title="Ciência, confirmação, desconhecimento ou operação não realizada"
                             >
-                              <ThumbsUp className="size-3.5" />
+                              <ThumbsUp className="size-3.5 shrink-0" />
                               Manifestar
                             </button>
                           ) : null}
@@ -615,38 +628,39 @@ export default function ComprasPage() {
                           ) : !n.temXml ? (
                             <button
                               type="button"
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#1fa34a] bg-white px-2.5 py-1.5 text-xs font-bold text-[#1fa34a] hover:bg-[#e8f7ee] disabled:opacity-50"
+                              className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-[#1fa34a] bg-white px-2 py-1.5 text-[11px] font-bold text-[#1fa34a] hover:bg-[#e8f7ee] disabled:opacity-50"
                               disabled={baixandoXml === n.chave}
                               onClick={() => void baixarXmlCompleto(n)}
                               title="Ciência 210210 + consChNFe — força descarga do procNFe"
                             >
                               {baixandoXml === n.chave ? (
-                                <Loader2 className="size-3.5 animate-spin" />
+                                <Loader2 className="size-3.5 shrink-0 animate-spin" />
                               ) : (
-                                <Download className="size-3.5" />
+                                <Download className="size-3.5 shrink-0" />
                               )}
-                              Baixar XML agora
+                              Baixar XML
                             </button>
                           ) : n.status.startsWith('PROCESSADA') ? (
                             <button
                               type="button"
-                              className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
+                              className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-slate-100 px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-200 disabled:opacity-50"
                               disabled={triando === n.chave}
                               onClick={() => void abrirTriagem(n)}
                               title="Consulta somente leitura — decisão já registrada"
                             >
-                              <ShoppingCart className="size-3.5" />
+                              <ShoppingCart className="size-3.5 shrink-0" />
                               {triando === n.chave ? 'Abrindo…' : 'Consultar'}
                             </button>
                           ) : (
                             <button
                               type="button"
-                              className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs font-bold text-primary hover:bg-primary/20 disabled:opacity-50"
+                              className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-primary/10 px-2 py-1.5 text-[11px] font-bold text-primary hover:bg-primary/20 disabled:opacity-50"
                               disabled={triando === n.chave}
                               onClick={() => void abrirTriagem(n)}
+                              title="Triar / Processar"
                             >
-                              <ShoppingCart className="size-3.5" />
-                              {triando === n.chave ? 'Abrindo…' : 'Triar / Processar'}
+                              <ShoppingCart className="size-3.5 shrink-0" />
+                              {triando === n.chave ? 'Abrindo…' : 'Triar'}
                             </button>
                           )}
                         </div>
@@ -693,32 +707,38 @@ export default function ComprasPage() {
                 </ListCard>
               ))}
             </ul>
-            <div className="hidden max-w-full min-w-0 overflow-x-auto overscroll-x-contain sm:block">
-              <table className="w-full min-w-[640px] border-collapse text-sm">
+            <div className="hidden max-w-full min-w-0 overflow-x-hidden sm:block">
+              <table className="w-full table-fixed border-collapse text-sm">
+                <colgroup>
+                  <col className="w-[6rem]" />
+                  <col />
+                  <col className="w-[8rem]" />
+                  <col className="w-[7rem]" />
+                </colgroup>
                 <thead>
                   <tr className="border-b border-slate-200">
-                    <th className={TH_LANCAMENTO}>Data</th>
-                    <th className={TH_LANCAMENTO}>Descrição</th>
-                    <th className={TH_LANCAMENTO}>Status</th>
-                    <th className={`${TH_LANCAMENTO} text-right`}>Valor</th>
+                    <th className={`${TH_LANCAMENTO} px-2`}>Data</th>
+                    <th className={`${TH_LANCAMENTO} px-2`}>Descrição</th>
+                    <th className={`${TH_LANCAMENTO} px-2`}>Status</th>
+                    <th className={`${TH_LANCAMENTO} px-2 text-right`}>Valor</th>
                   </tr>
                 </thead>
                 <tbody>
                   {avulsos.map((p) => (
                     <tr key={p.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
-                      <td className={`${TD_LANCAMENTO} whitespace-nowrap`}>
+                      <td className={`${TD_LANCAMENTO} whitespace-nowrap px-2`}>
                         {formatDataBr(p.dataPedido)}
                       </td>
-                      <td className={TD_LANCAMENTO}>
+                      <td className={`${TD_LANCAMENTO} min-w-0 truncate px-2`}>
                         {p.itens?.[0]?.descricao || 'Pedido avulso'}
                         {p.itens && p.itens.length > 1 ? (
                           <span className="text-xs text-muted-foreground"> +{p.itens.length - 1}</span>
                         ) : null}
                       </td>
-                      <td className={TD_LANCAMENTO}>
+                      <td className={`${TD_LANCAMENTO} min-w-0 px-2`}>
                         <StatusBadge>{p.status}</StatusBadge>
                       </td>
-                      <td className={`${TD_LANCAMENTO_NUM} font-semibold`}>
+                      <td className={`${TD_LANCAMENTO_NUM} px-2 font-semibold`}>
                         {formatBRL(p.valorTotal)}
                       </td>
                     </tr>

@@ -1,13 +1,9 @@
-import https from 'node:https'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import tls from 'node:tls'
 import { gunzipSync, gzipSync, inflateSync } from 'node:zlib'
 import { ambienteDoXml, urlsSefaz } from '@/lib/ambiente'
+import { postarSefazBuffer } from '@/lib/nfe/https-sefaz'
 import type { RetornoSefaz } from '@/lib/nfe/tipos'
 
 const ACAO = 'http://www.portalfiscal.inf.br/mdfe/wsdl/MDFeRecepcaoSinc/mdfeRecepcao'
-const AUTORIDADES = [...tls.rootCertificates, readFileSync(join(process.cwd(), 'lib/nfe/icp-brasil-v10.pem'), 'utf8')]
 
 export async function enviarMdfe(
   xmlAssinado: string,
@@ -18,7 +14,18 @@ export async function enviarMdfe(
   const envelope = `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><mdfeDadosMsg xmlns="http://www.portalfiscal.inf.br/mdfe/wsdl/MDFeRecepcaoSinc">${compactar(xmlAssinado)}</mdfeDadosMsg></soap12:Body></soap12:Envelope>`
   let resposta: string
   try {
-    resposta = await postar(urlsSefaz(ambienteDoXml(xmlAssinado)).mdfeRecepcao, envelope, chavePem, cadeiaPem)
+    const ret = await postarSefazBuffer({
+      url: urlsSefaz(ambienteDoXml(xmlAssinado)).mdfeRecepcao,
+      acao: ACAO,
+      xml: envelope,
+      chavePem,
+      cadeiaPem,
+    })
+    resposta = descompactar(ret.body, ret.encoding)
+    const lido = lerRetorno(resposta)
+    if (ret.status >= 400 && !lido.cStat && !lido.xMotivo) {
+      return { autorizado: false, cStat: '', xMotivo: lido.xMotivo || `A SEFAZ respondeu HTTP ${ret.status}.` }
+    }
   } catch (error) {
     return { autorizado: false, cStat: '', xMotivo: error instanceof Error ? error.message : 'Não foi possível falar com a SEFAZ.' }
   }
@@ -81,46 +88,6 @@ function chaveDoXmlMdfe(xml: string): string {
 function compactar(xml: string) {
   const documento = xml.startsWith('<?xml') ? xml : `<?xml version="1.0" encoding="UTF-8"?>${xml}`
   return gzipSync(Buffer.from(documento, 'utf8')).toString('base64')
-}
-
-function postar(url: string, xml: string, chavePem: string, cadeiaPem: string): Promise<string> {
-  const destino = new URL(url)
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      {
-        hostname: destino.hostname,
-        path: destino.pathname,
-        method: 'POST',
-        key: chavePem,
-        cert: cadeiaPem,
-        ca: AUTORIDADES,
-        minVersion: 'TLSv1.2',
-        headers: {
-          'Content-Type': `application/soap+xml; charset=utf-8; action="${ACAO}"`,
-          'Content-Length': Buffer.byteLength(xml),
-        },
-        timeout: 60_000,
-      },
-      (res) => {
-        const partes: Buffer[] = []
-        res.on('data', (parte) => partes.push(parte))
-        res.on('end', () => {
-          const bruto = Buffer.concat(partes)
-          const corpo = descompactar(bruto, res.headers['content-encoding'])
-          const lido = lerRetorno(corpo)
-          if ((res.statusCode ?? 500) >= 400 && !lido.cStat && !lido.xMotivo) {
-            reject(new Error(lido.xMotivo || `A SEFAZ respondeu HTTP ${res.statusCode}.`))
-            return
-          }
-          resolve(corpo)
-        })
-      },
-    )
-    req.on('timeout', () => req.destroy(new Error('A SEFAZ não respondeu a tempo.')))
-    req.on('error', reject)
-    req.write(xml)
-    req.end()
-  })
 }
 
 function lerRetorno(bruto: string) {

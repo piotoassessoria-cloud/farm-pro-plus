@@ -584,6 +584,12 @@ export type ItemFrotaInput = {
   tipoManutencao?: string | null
   incluir?: boolean
   tanqueCheio?: boolean
+  /** Placa desta parte (permite ratear o mesmo nItem entre veículos). */
+  veiculoPlaca?: string | null
+  codigoViagem?: string | null
+  hodometroKm?: number | null
+  /** Sufixo local quando o mesmo nItem vira várias partes (2/2, 1/3…). */
+  parte?: number
 }
 
 /** Sugere categoria de frota a partir da descrição do item do XML (Diesel x ARLA etc.). */
@@ -621,8 +627,6 @@ export async function processarNfeTransporte(input: {
   if (statusProcessamentoFinal(nota.statusProcessamento)) {
     throw new Error('Esta nota já foi decidida no Compras (fazenda, frota ou pessoal).')
   }
-  if (!input.veiculoPlaca?.trim()) throw new Error('Informe a placa do veículo.')
-
   const linhas: ItemFrotaInput[] =
     Array.isArray(input.itens) && input.itens.length > 0
       ? input.itens.filter((i) => i.incluir !== false && Number(i.valor) > 0)
@@ -638,10 +642,18 @@ export async function processarNfeTransporte(input: {
             categoria: input.categoria || 'DIESEL',
             tipoManutencao: input.tipoManutencao || null,
             tanqueCheio: input.tanqueCheio !== false,
+            veiculoPlaca: input.veiculoPlaca,
           },
         ]
 
   if (!linhas.length) throw new Error('Selecione ao menos um item da NF-e para lançar na frota.')
+
+  for (const linha of linhas) {
+    const placaLinha = String(linha.veiculoPlaca || input.veiculoPlaca || '').trim()
+    if (!placaLinha) {
+      throw new Error(`Informe a placa do veículo para: ${linha.descricao || `item ${linha.nItem}`}.`)
+    }
+  }
 
   const jaLancada = await prisma.despesaTransporte.count({
     where: { notaFiscalId: nota.id },
@@ -653,6 +665,8 @@ export async function processarNfeTransporte(input: {
   const despesaIds: string[] = []
   let valorLancado = 0
   const dataDespesa = nota.dataEmissao || undefined
+  const contagemPorItem = new Map<number, number>()
+  const placasUsadas = new Set<string>()
 
   try {
     for (const linha of linhas) {
@@ -664,19 +678,34 @@ export async function processarNfeTransporte(input: {
           : qtd > 0
             ? valor / qtd
             : null
+      const placaLinha = String(linha.veiculoPlaca || input.veiculoPlaca || '').trim()
+      placasUsadas.add(placaLinha)
+      const seq = (contagemPorItem.get(linha.nItem) || 0) + 1
+      contagemPorItem.set(linha.nItem, seq)
+      const parte = Number(linha.parte) > 0 ? Number(linha.parte) : seq
+      const hodometroLinha =
+        linha.hodometroKm != null && Number.isFinite(Number(linha.hodometroKm))
+          ? Number(linha.hodometroKm)
+          : (input.hodometroKm ?? null)
+      const codigoLinha =
+        linha.codigoViagem != null && String(linha.codigoViagem).trim()
+          ? String(linha.codigoViagem).trim()
+          : input.codigoViagem || null
       const despesa = await upsertDespesaTransporte({
         contaId: nota.contaId || 'default',
         data: dataDespesa || dataCalendarioOuAgora(),
-        detalheDespesa: `${linha.descricao} (item ${linha.nItem} · NF ${nota.numeroNota})`,
+        detalheDespesa: `${linha.descricao} (item ${linha.nItem}${
+          parte > 1 || (contagemPorItem.get(linha.nItem) || 1) > 1 ? ` · parte ${parte}` : ''
+        } · ${placaLinha} · NF ${nota.numeroNota})`,
         qtd,
         valor,
         valorLitro,
-        hodometroKm: input.hodometroKm ?? null,
-        veiculoPlaca: input.veiculoPlaca,
+        hodometroKm: hodometroLinha,
+        veiculoPlaca: placaLinha,
         categoria: linha.categoria || sugerirCategoriaFrota(linha.descricao),
         tipoManutencao: linha.tipoManutencao || null,
-        codigoViagem: input.codigoViagem || null,
-        reciboNf: `NFe ${nota.numeroNota}#${linha.nItem}`,
+        codigoViagem: codigoLinha,
+        reciboNf: `NFe ${nota.numeroNota}#${linha.nItem}p${parte}`,
         fechado: fin.fechado,
         tanqueCheio: linha.tanqueCheio !== false,
         chaveAcessoNfe: nota.chaveAcesso,
@@ -690,11 +719,12 @@ export async function processarNfeTransporte(input: {
     const totalTitulo = valorLancado > 0 ? valorLancado : nota.total
     const dataVencimento = dataCalendarioOuAgora(input.dataVencimento || nota.dataEmissao)
     const centroCustoId = await idCentroPorCodigo(nota.contaId || 'default', 'FROTA')
+    const placasTxt = [...placasUsadas].join(', ') || input.veiculoPlaca
     await upsertPorOrigem({
       contaId: nota.contaId || 'default',
       origemTipo: ORIGEM_NFE_TRANSPORTE,
       origemId: nota.id,
-      descricao: `NF-e ${nota.numeroNota} — Custo frota (${input.veiculoPlaca}) · ${linhas.length} item(ns)`,
+      descricao: `NF-e ${nota.numeroNota} — Custo frota (${placasTxt}) · ${linhas.length} item(ns)`,
       tipo: 'PAGAR',
       categoria: CAT_FIN_FROTA,
       valor: totalTitulo,

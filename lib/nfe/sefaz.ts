@@ -1,17 +1,17 @@
-import https from 'node:https'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import tls from 'node:tls'
 import { ambienteDoXml, nomeAmbiente, urlsSefaz, type Ambiente } from '@/lib/ambiente'
+import { mensagemRedeSefaz, postarSefaz } from './https-sefaz'
 import type { RetornoConsultaProtocolo, RetornoSefaz } from './tipos'
 
 const ACAO = 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeAutorizacao4/nfeAutorizacaoLote'
 const ACAO_EVENTO = 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4/nfeRecepcaoEvento'
 const ACAO_INUTILIZACAO = 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeInutilizacao4/nfeInutilizacaoNF'
 const ACAO_CONSULTA = 'http://www.portalfiscal.inf.br/nfe/wsdl/NFeConsultaProtocolo4/nfeConsultaNF'
-const AUTORIDADES = [...tls.rootCertificates, readFileSync(join(process.cwd(), 'lib/nfe/icp-brasil-v10.pem'), 'utf8')]
 
-export async function enviarLote(nfeAssinada: string, chavePem: string, cadeiaPem: string): Promise<RetornoSefaz> {
+export async function enviarLote(
+  nfeAssinada: string,
+  chavePem: string,
+  cadeiaPem: string,
+): Promise<RetornoSefaz> {
   const ambiente = ambienteDoXml(nfeAssinada)
   const idLote = String(Date.now()).slice(-15)
   const enviNFe = `<enviNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><idLote>${idLote}</idLote><indSinc>1</indSinc>${nfeAssinada}</enviNFe>`
@@ -22,7 +22,13 @@ export async function enviarLote(nfeAssinada: string, chavePem: string, cadeiaPe
   const urlAutorizacao = tpEmis === '6' ? urls.nfeAutorizacaoSvcAn : urls.nfeAutorizacao
   let resposta: string
   try {
-    resposta = await postar(urlAutorizacao, ACAO, envelope, chavePem, cadeiaPem)
+    resposta = await postarSefaz({
+      url: urlAutorizacao,
+      acao: ACAO,
+      xml: envelope,
+      chavePem,
+      cadeiaPem,
+    })
   } catch (error) {
     return { autorizado: false, cStat: '', xMotivo: mensagemRede(error, ambiente) }
   }
@@ -53,6 +59,11 @@ export async function enviarLote(nfeAssinada: string, chavePem: string, cadeiaPe
     chaveEnviada.length === 44 &&
     chProt === chaveEnviada
 
+  const xml =
+    autorizado && protNFe
+      ? `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">${nfeAssinada}${protNFe}</nfeProc>`
+      : undefined
+
   if ((cStat === '100' || cStat === '150') && !autorizado) {
     return {
       autorizado: false,
@@ -60,13 +71,11 @@ export async function enviarLote(nfeAssinada: string, chavePem: string, cadeiaPe
       xMotivo:
         'A SEFAZ devolveu protocolo, mas a chave do <infProt> não confere com a NF-e enviada. ' +
         'Tratado como duplicidade/inconsistência — o documento local NÃO foi autorizado.',
+      protocolo: undefined,
+      dhRecbto: undefined,
+      xml: undefined,
     }
   }
-
-  const xml =
-    autorizado && protNFe
-      ? `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">${nfeAssinada}${protNFe}</nfeProc>`
-      : undefined
 
   return {
     autorizado,
@@ -91,7 +100,13 @@ export async function enviarEvento(
   const envelope = `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeRecepcaoEvento4">${envEvento}</nfeDadosMsg></soap12:Body></soap12:Envelope>`
   let resposta: string
   try {
-    resposta = await postar(url, ACAO_EVENTO, envelope, chavePem, cadeiaPem)
+    resposta = await postarSefaz({
+      url,
+      acao: ACAO_EVENTO,
+      xml: envelope,
+      chavePem,
+      cadeiaPem,
+    })
   } catch (error) {
     return { autorizado: false, cStat: '', xMotivo: mensagemRede(error, ambiente) }
   }
@@ -117,7 +132,13 @@ export async function enviarInutilizacao(
   const envelope = `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeInutilizacao4">${inutAssinado}</nfeDadosMsg></soap12:Body></soap12:Envelope>`
   let resposta: string
   try {
-    resposta = await postar(urlsSefaz(ambiente).nfeInutilizacao, ACAO_INUTILIZACAO, envelope, chavePem, cadeiaPem)
+    resposta = await postarSefaz({
+      url: urlsSefaz(ambiente).nfeInutilizacao,
+      acao: ACAO_INUTILIZACAO,
+      xml: envelope,
+      chavePem,
+      cadeiaPem,
+    })
   } catch (error) {
     return { autorizado: false, cStat: '', xMotivo: mensagemRede(error, ambiente) }
   }
@@ -140,7 +161,13 @@ export async function enviarConsultaProtocolo(
   const envelope = `<?xml version="1.0" encoding="utf-8"?><soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope"><soap12:Body><nfeDadosMsg xmlns="http://www.portalfiscal.inf.br/nfe/wsdl/NFeConsultaProtocolo4">${consSitNFe}</nfeDadosMsg></soap12:Body></soap12:Envelope>`
   let resposta: string
   try {
-    resposta = await postar(urlsSefaz(ambiente).nfeConsulta, ACAO_CONSULTA, envelope, chavePem, cadeiaPem)
+    resposta = await postarSefaz({
+      url: urlsSefaz(ambiente).nfeConsulta,
+      acao: ACAO_CONSULTA,
+      xml: envelope,
+      chavePem,
+      cadeiaPem,
+    })
   } catch (error) {
     return { autorizado: false, cStat: '', xMotivo: mensagemRede(error, ambiente) }
   }
@@ -165,45 +192,6 @@ export async function enviarConsultaProtocolo(
     cancelada,
     xml: resposta.includes('protNFe') ? resposta : undefined,
   }
-}
-
-function postar(url: string, acao: string, xml: string, chavePem: string, cadeiaPem: string): Promise<string> {
-  const destino = new URL(url)
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      {
-        hostname: destino.hostname,
-        path: `${destino.pathname}${destino.search}`,
-        method: 'POST',
-        key: chavePem,
-        cert: cadeiaPem,
-        ca: AUTORIDADES,
-        minVersion: 'TLSv1.2',
-        headers: {
-          'Content-Type': `application/soap+xml; charset=utf-8; action="${acao}"`,
-          'Content-Length': Buffer.byteLength(xml),
-        },
-        timeout: 60_000,
-      },
-      (res) => {
-        const partes: Buffer[] = []
-        res.on('data', (parte: Buffer) => partes.push(parte))
-        res.on('end', () => {
-          const corpo = Buffer.concat(partes).toString('utf8')
-          if ((res.statusCode ?? 500) >= 400) {
-            const motivo = texto(corpo, 'Reason') || texto(corpo, 'faultstring')
-            reject(new Error(motivo ? `A SEFAZ respondeu HTTP ${res.statusCode}: ${motivo}` : `A SEFAZ respondeu HTTP ${res.statusCode}.`))
-            return
-          }
-          resolve(corpo)
-        })
-      },
-    )
-    req.on('timeout', () => req.destroy(new Error('A SEFAZ não respondeu a tempo.')))
-    req.on('error', reject)
-    req.write(xml)
-    req.end()
-  })
 }
 
 function textos(xml: string, nome: string): string[] {
@@ -237,16 +225,5 @@ function chaveDoXmlNfe(xml: string): string {
 }
 
 function mensagemRede(error: unknown, ambiente: ReturnType<typeof ambienteDoXml>): string {
-  const lugar = nomeAmbiente(ambiente)
-  const textoErro = error instanceof Error ? error.message : ''
-  if (/mac verify|password|senha/i.test(textoErro)) return 'A senha do certificado foi recusada na conexão com a SEFAZ.'
-  if (/unsupported|digital envelope/i.test(textoErro)) return 'O certificado A1 usa um formato antigo. Exporte o arquivo .pfx de novo e cadastre outra vez.'
-  if (/unknown ca|UNABLE_TO_GET_ISSUER_CERT/i.test(textoErro)) return 'A SEFAZ não reconheceu a cadeia do certificado A1. O arquivo precisa trazer os certificados intermediários.'
-  if (/bad certificate|handshake failure|certificate required/i.test(textoErro)) return 'A SEFAZ recusou o certificado A1 na conexão. Confira se ele é o do produtor e se está dentro da validade.'
-  if (/timeout|tempo|ETIMEDOUT|ECONNRESET|ENOTFOUND|EAI_AGAIN/i.test(textoErro)) return 'A SEFAZ não respondeu. Tente emitir de novo.'
-  if (textoErro.startsWith('A SEFAZ')) return textoErro
-  const detalhe = textoErro.split('\n')[0]?.trim()
-  return detalhe
-    ? `Não foi possível conectar à SEFAZ de ${lugar}. ${detalhe}`
-    : `Não foi possível conectar à SEFAZ de ${lugar}. Confira a internet e o certificado A1 do produtor.`
+  return mensagemRedeSefaz(error, nomeAmbiente(ambiente))
 }

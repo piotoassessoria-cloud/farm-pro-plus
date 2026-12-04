@@ -23,12 +23,18 @@ type Destino = 'FAZENDA' | 'TRANSPORTE' | 'PESSOAL'
 type ItemEstoqueOpt = { id: string; nome: string; categoria: string; unidadeMedida: string }
 
 type ItemLinha = {
+  /** Chave estável na UI (permite várias partes do mesmo nItem). */
+  linhaId: string
   nItem: number
   descricao: string
   ncm: string
   quantidade: number
+  /** Quantidade original do item na NF-e (para validar rateio). */
+  quantidadeNf: number
   valorUnitario: number
   valorTotal: number
+  /** Valor total original do item na NF-e. */
+  valorTotalNf: number
   unidade: string
   /** ESTOQUE | DESPESA_DIRETA */
   destinoFazenda: 'ESTOQUE' | 'DESPESA_DIRETA'
@@ -44,6 +50,10 @@ type ItemLinha = {
   tipoManutencao: string
   incluirFrota: boolean
   tanqueCheio: boolean
+  /** Placa desta parte (rateio entre veículos). */
+  veiculoPlaca: string
+  /** Índice da parte quando o mesmo nItem foi dividido (1, 2…). */
+  parteFrota: number
 }
 
 const CATS_FROTA = [
@@ -117,6 +127,20 @@ export default function RevisarCompraNfePage({ id }: { id: string }) {
     () => itens.filter((i) => i.incluirFrota).reduce((s, i) => s + (i.valorTotal || 0), 0),
     [itens],
   )
+
+  /** Preenche placa vazia das linhas frota quando o padrão global muda. */
+  useEffect(() => {
+    if (!placa) return
+    setItens((lista) => {
+      let mudou = false
+      const next = lista.map((x) => {
+        if (x.veiculoPlaca) return x
+        mudou = true
+        return { ...x, veiculoPlaca: placa }
+      })
+      return mudou ? next : lista
+    })
+  }, [placa])
 
   const processada = useMemo(
     () =>
@@ -375,16 +399,41 @@ export default function RevisarCompraNfePage({ id }: { id: string }) {
         return
       }
 
-      if (!placa) throw new Error('Informe a placa do veículo.')
       const selecionados = itens.filter((i) => i.incluirFrota)
       if (!selecionados.length) throw new Error('Marque ao menos um item da NF-e para a frota.')
+      for (const item of selecionados) {
+        if (!(item.veiculoPlaca || placa).trim()) {
+          throw new Error(`Informe o veículo para: ${item.descricao}`)
+        }
+        if (!(Number(item.quantidade) > 0)) {
+          throw new Error(`Informe a quantidade para: ${item.descricao}`)
+        }
+      }
+      // Rateio: soma das partes incluídas de cada nItem deve bater com a NF.
+      const porItem = new Map<number, ItemLinha[]>()
+      for (const item of selecionados) {
+        const grupo = porItem.get(item.nItem) || []
+        grupo.push(item)
+        porItem.set(item.nItem, grupo)
+      }
+      for (const [, grupo] of porItem) {
+        const qtdNf = grupo[0]?.quantidadeNf || 0
+        const somaQtd = grupo.reduce((s, i) => s + (Number(i.quantidade) || 0), 0)
+        if (Math.abs(somaQtd - qtdNf) > 0.001) {
+          throw new Error(
+            `Rateio incompleto em “${grupo[0]?.descricao}”: a NF tem ${qtdNf} e você lançou ${somaQtd}. Ajuste as quantidades (ex.: 2 e 2).`,
+          )
+        }
+      }
+      const placaPadrao = selecionados[0]?.veiculoPlaca || placa
+      if (!placaPadrao.trim()) throw new Error('Informe a placa do veículo.')
       const res = await fetch('/api/compras/processar-nfe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           destino: 'TRANSPORTE',
           notaFiscalId: nota.id,
-          veiculoPlaca: placa,
+          veiculoPlaca: placaPadrao,
           codigoViagem: codigoViagem || null,
           hodometroKm: hodometro === '' ? null : Number(hodometro),
           statusPagamento,
@@ -398,6 +447,10 @@ export default function RevisarCompraNfePage({ id }: { id: string }) {
             tipoManutencao: item.categoriaFrota === 'MANUTENCAO' ? item.tipoManutencao : null,
             incluir: true,
             tanqueCheio: item.categoriaFrota === 'DIESEL' ? item.tanqueCheio : false,
+            veiculoPlaca: item.veiculoPlaca || placaPadrao,
+            codigoViagem: codigoViagem || null,
+            hodometroKm: hodometro === '' ? null : Number(hodometro),
+            parte: item.parteFrota,
           })),
         }),
       })
@@ -788,12 +841,12 @@ export default function RevisarCompraNfePage({ id }: { id: string }) {
           <div className="mt-8">
             <h2 className="text-base font-bold">Direcionamento para frota</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Cada produto da NF-e vira um lançamento (ex.: Diesel e ARLA na mesma nota). Ajuste a
-              categoria por linha se a sugestão automática errar.
+              Cada produto da NF-e vira um lançamento. Use <strong>Dividir</strong> para ratear o
+              mesmo item entre veículos (ex.: 2 UN em um e 2 UN em outro).
             </p>
             <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <SelectComMais
-                label="Veículo / placa"
+                label="Veículo padrão"
                 value={placa}
                 disabled={processada}
                 onChange={(valor) => {
@@ -830,117 +883,197 @@ export default function RevisarCompraNfePage({ id }: { id: string }) {
             </div>
 
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[860px] border-collapse text-sm">
+              <table className="w-full min-w-[980px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs font-bold uppercase text-muted-foreground">
                     <th className="px-2 py-2">Lançar</th>
                     <th className="px-2 py-2">Produto NF</th>
+                    <th className="px-2 py-2">Veículo</th>
                     <th className="px-2 py-2">Qtd</th>
                     <th className="px-2 py-2">Total</th>
                     <th className="px-2 py-2">Categoria frota</th>
                     <th className="px-2 py-2">Extras</th>
+                    <th className="px-2 py-2">Rateio</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {itens.map((item, idx) => (
-                    <tr key={item.nItem} className="border-b align-top">
-                      <td className="px-2 py-3">
-                        <input
-                          type="checkbox"
-                          disabled={processada}
-                          checked={item.incluirFrota}
-                          onChange={(e) =>
-                            setItens((lista) =>
-                              lista.map((x, i) =>
-                                i === idx ? { ...x, incluirFrota: e.target.checked } : x,
-                              ),
-                            )
-                          }
-                        />
-                      </td>
-                      <td className="px-2 py-3">
-                        <div className="font-semibold">{item.descricao}</div>
-                        <div className="text-xs text-muted-foreground">
-                          Item {item.nItem} · NCM {item.ncm || '—'} · {formatBRL(item.valorUnitario)}/
-                          {item.unidade}
-                        </div>
-                      </td>
-                      <td className="px-2 py-3 tabular-nums">
-                        {item.quantidade} {item.unidade}
-                      </td>
-                      <td className="px-2 py-3 tabular-nums font-semibold">
-                        {formatBRL(item.valorTotal)}
-                      </td>
-                      <td className="px-2 py-3">
-                        <select
-                          className="h-9 w-full rounded-lg border border-input px-2 text-sm"
-                          disabled={processada || !item.incluirFrota}
-                          value={item.categoriaFrota}
-                          onChange={(e) =>
-                            setItens((lista) =>
-                              lista.map((x, i) =>
-                                i === idx ? { ...x, categoriaFrota: e.target.value } : x,
-                              ),
-                            )
-                          }
-                        >
-                          {CATEGORIAS_DESPESA_TRANSPORTE.filter((c) => CATS_FROTA.includes(c.value)).map(
-                            (c) => (
-                              <option key={c.value} value={c.value}>
-                                {c.label}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                      </td>
-                      <td className="px-2 py-3">
-                        {item.categoriaFrota === 'MANUTENCAO' ? (
-                          <select
-                            className="h-9 w-full rounded-lg border border-input px-2 text-sm"
-                            disabled={processada || !item.incluirFrota}
-                            value={item.tipoManutencao}
+                  {itens.map((item, idx) => {
+                    const partesDoItem = itens.filter((x) => x.nItem === item.nItem).length
+                    const podeDividir =
+                      !processada &&
+                      item.incluirFrota &&
+                      Number(item.quantidade) > 0 &&
+                      (item.unidade.toUpperCase() !== 'UN' || Number(item.quantidade) >= 2)
+                    return (
+                      <tr key={item.linhaId} className="border-b align-top">
+                        <td className="px-2 py-3">
+                          <input
+                            type="checkbox"
+                            disabled={processada}
+                            checked={item.incluirFrota}
                             onChange={(e) =>
                               setItens((lista) =>
                                 lista.map((x, i) =>
-                                  i === idx ? { ...x, tipoManutencao: e.target.value } : x,
+                                  i === idx ? { ...x, incluirFrota: e.target.checked } : x,
+                                ),
+                              )
+                            }
+                          />
+                        </td>
+                        <td className="px-2 py-3">
+                          <div className="font-semibold">{item.descricao}</div>
+                          <div className="text-xs text-muted-foreground">
+                            Item {item.nItem}
+                            {partesDoItem > 1 ? ` · parte ${item.parteFrota}/${partesDoItem}` : ''} ·
+                            NCM {item.ncm || '—'} · {formatBRL(item.valorUnitario)}/{item.unidade}
+                          </div>
+                        </td>
+                        <td className="px-2 py-3 min-w-[11rem]">
+                          <select
+                            className="h-9 w-full rounded-lg border border-input px-2 text-sm"
+                            disabled={processada || !item.incluirFrota}
+                            value={item.veiculoPlaca || placa}
+                            onChange={(e) =>
+                              setItens((lista) =>
+                                lista.map((x, i) =>
+                                  i === idx ? { ...x, veiculoPlaca: e.target.value } : x,
                                 ),
                               )
                             }
                           >
-                            {TIPOS_MANUTENCAO.map((t) => (
-                              <option key={t.value} value={t.value}>
-                                {t.label}
+                            {!item.veiculoPlaca && !placa ? (
+                              <option value="">Selecione…</option>
+                            ) : null}
+                            {veiculos.map((v) => (
+                              <option key={v.id} value={v.placa}>
+                                {v.placa} — {v.marca} {v.modelo}
                               </option>
                             ))}
                           </select>
-                        ) : item.categoriaFrota === 'DIESEL' ? (
-                          <label className="flex items-center gap-2 text-xs">
+                        </td>
+                        <td className="px-2 py-3">
+                          <div className="flex items-center gap-1">
                             <input
-                              type="checkbox"
+                              type="number"
+                              min={0}
+                              step={item.unidade.toUpperCase() === 'UN' ? 1 : 0.01}
+                              className="h-9 w-20 rounded-lg border border-input px-2 text-sm tabular-nums"
                               disabled={processada || !item.incluirFrota}
-                              checked={item.tanqueCheio}
+                              value={item.quantidade}
                               onChange={(e) =>
                                 setItens((lista) =>
-                                  lista.map((x, i) =>
-                                    i === idx ? { ...x, tanqueCheio: e.target.checked } : x,
-                                  ),
+                                  atualizarQtdParteFrota(lista, idx, Number(e.target.value)),
                                 )
                               }
                             />
-                            Tanque cheio (km/L)
-                          </label>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                            <span className="text-xs text-muted-foreground">{item.unidade}</span>
+                          </div>
+                          {partesDoItem > 1 ? (
+                            <div className="mt-1 text-[11px] text-muted-foreground">
+                              de {item.quantidadeNf} na NF
+                            </div>
+                          ) : null}
+                        </td>
+                        <td className="px-2 py-3 tabular-nums font-semibold">
+                          {formatBRL(item.valorTotal)}
+                        </td>
+                        <td className="px-2 py-3">
+                          <select
+                            className="h-9 w-full rounded-lg border border-input px-2 text-sm"
+                            disabled={processada || !item.incluirFrota}
+                            value={item.categoriaFrota}
+                            onChange={(e) =>
+                              setItens((lista) =>
+                                lista.map((x, i) =>
+                                  i === idx ? { ...x, categoriaFrota: e.target.value } : x,
+                                ),
+                              )
+                            }
+                          >
+                            {CATEGORIAS_DESPESA_TRANSPORTE.filter((c) =>
+                              CATS_FROTA.includes(c.value),
+                            ).map((c) => (
+                              <option key={c.value} value={c.value}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-2 py-3">
+                          {item.categoriaFrota === 'MANUTENCAO' ? (
+                            <select
+                              className="h-9 w-full rounded-lg border border-input px-2 text-sm"
+                              disabled={processada || !item.incluirFrota}
+                              value={item.tipoManutencao}
+                              onChange={(e) =>
+                                setItens((lista) =>
+                                  lista.map((x, i) =>
+                                    i === idx ? { ...x, tipoManutencao: e.target.value } : x,
+                                  ),
+                                )
+                              }
+                            >
+                              {TIPOS_MANUTENCAO.map((t) => (
+                                <option key={t.value} value={t.value}>
+                                  {t.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : item.categoriaFrota === 'DIESEL' ? (
+                            <label className="flex items-center gap-2 text-xs">
+                              <input
+                                type="checkbox"
+                                disabled={processada || !item.incluirFrota}
+                                checked={item.tanqueCheio}
+                                onChange={(e) =>
+                                  setItens((lista) =>
+                                    lista.map((x, i) =>
+                                      i === idx ? { ...x, tanqueCheio: e.target.checked } : x,
+                                    ),
+                                  )
+                                }
+                              />
+                              Tanque cheio (km/L)
+                            </label>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-3">
+                          <div className="flex flex-col gap-1">
+                            <button
+                              type="button"
+                              className="text-left text-xs font-semibold text-primary underline-offset-2 hover:underline disabled:opacity-40"
+                              disabled={!podeDividir}
+                              onClick={() =>
+                                setItens((lista) => dividirLinhaFrota(lista, idx, placa))
+                              }
+                            >
+                              Dividir
+                            </button>
+                            {partesDoItem > 1 ? (
+                              <button
+                                type="button"
+                                className="text-left text-xs font-semibold text-muted-foreground underline-offset-2 hover:underline disabled:opacity-40"
+                                disabled={processada}
+                                onClick={() =>
+                                  setItens((lista) => removerParteFrota(lista, idx))
+                                }
+                              >
+                                Remover parte
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
             <p className="mt-3 text-sm font-semibold">
               Total a lançar: {formatBRL(totalFrotaSelecionado)} (
-              {itens.filter((i) => i.incluirFrota).length} item
+              {itens.filter((i) => i.incluirFrota).length} lançamento
               {itens.filter((i) => i.incluirFrota).length === 1 ? '' : 's'})
             </p>
           </div>
@@ -1020,16 +1153,29 @@ function sugerirCategoriaFrotaLocal(descricao: string): string {
   return 'RODAGEM'
 }
 
+function novoLinhaId() {
+  return `L${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+}
+
+function arred2(n: number) {
+  return Math.round((Number(n) || 0) * 100) / 100
+}
+
 function mapItens(dados: DadosXml): ItemLinha[] {
   return (dados.produtos || []).map((p, i) => {
     const categoriaFrota = sugerirCategoriaFrotaLocal(p.descricao)
+    const quantidade = Number(p.quantidade) || 0
+    const valorTotal = arred2(p.valorTotal || quantidade * (p.valorUnitario || 0))
     return {
+      linhaId: novoLinhaId(),
       nItem: i + 1,
       descricao: p.descricao,
       ncm: p.ncm || '',
-      quantidade: p.quantidade,
+      quantidade,
+      quantidadeNf: quantidade,
       valorUnitario: p.valorUnitario,
-      valorTotal: p.valorTotal || p.quantidade * p.valorUnitario,
+      valorTotal,
+      valorTotalNf: valorTotal,
       unidade: p.unidade || 'UN',
       destinoFazenda: 'ESTOQUE' as const,
       itemEstoqueId: '',
@@ -1043,8 +1189,64 @@ function mapItens(dados: DadosXml): ItemLinha[] {
       tipoManutencao: 'CORRETIVA',
       incluirFrota: true,
       tanqueCheio: categoriaFrota === 'DIESEL',
+      veiculoPlaca: '',
+      parteFrota: 1,
     }
   })
+}
+
+/** Divide a linha ao meio (ex.: 4 UN → 2 + 2) para ratear entre veículos. */
+function dividirLinhaFrota(lista: ItemLinha[], idx: number, placaPadrao: string): ItemLinha[] {
+  const item = lista[idx]
+  if (!item || !item.incluirFrota) return lista
+  const qtd = Number(item.quantidade) || 0
+  if (qtd < 2 && item.unidade.toUpperCase() === 'UN') return lista
+  if (!(qtd > 0)) return lista
+
+  const inteiro = item.unidade.toUpperCase() === 'UN' && Number.isInteger(qtd)
+  const q1 = inteiro ? Math.floor(qtd / 2) : arred2(qtd / 2)
+  const q2 = inteiro ? qtd - q1 : arred2(qtd - q1)
+  if (!(q1 > 0) || !(q2 > 0)) return lista
+
+  const v1 = arred2(item.valorUnitario * q1)
+  const v2 = arred2(item.valorTotal - v1)
+  const partesMesmoItem = lista.filter((x) => x.nItem === item.nItem).length
+  const parte1 = { ...item, quantidade: q1, valorTotal: v1, parteFrota: item.parteFrota || 1 }
+  const parte2: ItemLinha = {
+    ...item,
+    linhaId: novoLinhaId(),
+    quantidade: q2,
+    valorTotal: v2 > 0 ? v2 : arred2(item.valorUnitario * q2),
+    veiculoPlaca: '',
+    parteFrota: partesMesmoItem + 1,
+  }
+  // Se a 1ª parte ainda não tem placa, usa o padrão global.
+  if (!parte1.veiculoPlaca && placaPadrao) parte1.veiculoPlaca = placaPadrao
+  return [...lista.slice(0, idx), parte1, parte2, ...lista.slice(idx + 1)]
+}
+
+function removerParteFrota(lista: ItemLinha[], idx: number): ItemLinha[] {
+  const item = lista[idx]
+  if (!item) return lista
+  const irmas = lista.filter((x) => x.nItem === item.nItem)
+  if (irmas.length <= 1) return lista
+  const restante = lista.filter((_, i) => i !== idx)
+  const destIdx = restante.findIndex((x) => x.nItem === item.nItem)
+  if (destIdx < 0) return restante
+  return restante.map((x, i) => {
+    if (i !== destIdx) return x
+    const quantidade = arred2(x.quantidade + item.quantidade)
+    const valorTotal = arred2(x.valorTotal + item.valorTotal)
+    return { ...x, quantidade, valorTotal, parteFrota: 1 }
+  })
+}
+
+function atualizarQtdParteFrota(lista: ItemLinha[], idx: number, novaQtd: number): ItemLinha[] {
+  const item = lista[idx]
+  if (!item) return lista
+  const qtd = Math.max(0, Number(novaQtd) || 0)
+  const valorTotal = arred2(item.valorUnitario * qtd)
+  return lista.map((x, i) => (i === idx ? { ...x, quantidade: qtd, valorTotal } : x))
 }
 
 function Campo({ label, valor }: { label: string; valor: string }) {

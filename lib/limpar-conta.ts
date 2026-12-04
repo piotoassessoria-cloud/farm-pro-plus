@@ -146,6 +146,9 @@ export async function limparDadosDaConta(contaId: string): Promise<Record<string
         contadorNome: '',
         contadorCnpj: '',
         contadorEmail: '',
+        ultNsuDfe: '000000000000000',
+        maxNsuDfe: '000000000000000',
+        dfeBloqueadoAte: null,
       },
     })
     .catch(() => {})

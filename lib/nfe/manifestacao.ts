@@ -47,7 +47,9 @@ export async function registrarManifestacao(pedido: PedidoManifestacao): Promise
     const assinado = assinarEvento(evento, id, certificado.chavePem, certificado.certificadoPem)
     const idLote = String(Date.now()).slice(-15)
     const envEvento = `<envEvento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00"><idLote>${idLote}</idLote>${assinado}</envEvento>`
-    const retorno = await enviarEvento(envEvento, assinado, certificado.chavePem, certificado.cadeiaPem, { ambienteNacional: true })
+    const retorno = await enviarEvento(envEvento, assinado, certificado.chavePem, certificado.cadeiaPem, {
+      ambienteNacional: true,
+    })
     return { ...retorno, autorizado: retorno.cStat === '135' || retorno.cStat === '136' }
   } catch (error) {
     return {
