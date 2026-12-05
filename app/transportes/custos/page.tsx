@@ -472,6 +472,9 @@ export default function TransportesCustosPage() {
               {/* Sempre por último — não depende de estado/cache. */}
               <option value="MILHO">Milho (compra)</option>
             </select>
+            <span className="mt-1 block text-[11px] font-medium text-emerald-700">
+              Filtro v3 · inclui Milho (compra)
+            </span>
           </label>
           <label className="block">
             <span className="text-sm font-semibold">Motorista</span>
