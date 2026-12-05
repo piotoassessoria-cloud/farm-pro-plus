@@ -8,7 +8,21 @@ echo ========================================================
 echo.
 
 if not exist "package.json" goto erro_pasta
-if not exist ".next" goto gerar_build
+
+REM Sempre reconstrói para aplicar correções do GitHub (ex.: filtro Milho).
+echo Atualizando codigo (git pull)...
+if exist ".git" (
+  git pull --ff-only
+  if errorlevel 1 echo [AVISO] git pull falhou — usando codigo local.
+) else (
+  echo [AVISO] Pasta sem .git. Atualize o codigo manualmente se precisar.
+)
+
+echo.
+echo Gerando build de producao (obrigatorio para ver correcoes)...
+if exist ".next" rmdir /s /q ".next"
+call npm run build
+if errorlevel 1 goto erro_build
 goto iniciar
 
 :erro_pasta
@@ -18,12 +32,6 @@ echo.
 pause
 exit /b 1
 
-:gerar_build
-echo [AVISO] Build de producao nao encontrado. Gerando build...
-call npm run build
-if errorlevel 1 goto erro_build
-goto iniciar
-
 :erro_build
 echo.
 echo [ERRO] Falha ao gerar o build de producao.
@@ -31,10 +39,9 @@ pause
 exit /b 1
 
 :iniciar
+echo.
 echo Iniciando o servidor em http://localhost:3000 ...
 echo O navegador abrira automaticamente em 3 segundos.
-echo.
-echo Se faltarem correcoes recentes, rode antes Atualizar_Farm_Pro_Plus.bat
 echo.
 echo Mantenha esta janela aberta enquanto usar o sistema.
 echo Para encerrar com seguranca, pressione Ctrl + C.

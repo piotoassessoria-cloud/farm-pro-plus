@@ -41,6 +41,7 @@ import {
   calcularKmPorLitro,
   ehManutencaoPorValidade,
   fechadoDeStatusPagamento,
+  CATEGORIAS_DESPESA_TRANSPORTE,
   categoriaDespesaCorrespondeFiltro,
   listarCategoriasDespesaAgrupadas,
   montarOpcoesCategoriaCustos,
@@ -55,6 +56,23 @@ import {
   type StatusPagamentoCusto,
   type VeiculoDto,
 } from '@/lib/transportes'
+
+/** Sempre inclui a lista padrão completa (Milho incluso) + extras/usadas. */
+function opcoesFiltroCategoria(
+  dinamicas: { value: string; label: string }[],
+): { value: string; label: string }[] {
+  const saida: { value: string; label: string }[] = []
+  const visto = new Set<string>()
+  const push = (value: string, label: string) => {
+    const chave = normalizarCategoriaFiltro(value)
+    if (!value || visto.has(chave)) return
+    visto.add(chave)
+    saida.push({ value, label })
+  }
+  for (const c of CATEGORIAS_DESPESA_TRANSPORTE) push(c.value, c.label)
+  for (const c of dinamicas) push(c.value, c.label)
+  return saida
+}
 
 type CentroFazendaOpt = { id: string; nome: string }
 type SafraOpt = { id: string; nome: string }
@@ -436,7 +454,7 @@ export default function TransportesCustosPage() {
         </div>
 
         <div className="mb-4 grid gap-3 sm:grid-cols-3">
-          <label className="block">
+          <label className="block" data-filtro-categoria-build="milho-2026-12-05">
             <span className="text-sm font-semibold">Categoria</span>
             <select
               value={filtroCategoria}
@@ -444,11 +462,15 @@ export default function TransportesCustosPage() {
               className="mt-1.5 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm font-semibold"
             >
               <option value="">Todas</option>
-              {categorias.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
+              {opcoesFiltroCategoria(categorias)
+                .filter((c) => normalizarCategoriaFiltro(c.value) !== 'milho')
+                .map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              {/* Sempre por último — não depende de estado/cache. */}
+              <option value="MILHO">Milho (compra)</option>
             </select>
           </label>
           <label className="block">

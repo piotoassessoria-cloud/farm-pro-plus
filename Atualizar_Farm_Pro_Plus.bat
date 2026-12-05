@@ -15,12 +15,18 @@ if not exist "package.json" (
 
 if exist ".git" (
   echo Baixando atualizacoes do GitHub...
-  git pull --ff-only
+  git pull --ff-only origin main
   if errorlevel 1 (
-    echo [AVISO] Nao foi possivel atualizar via git. Continuando com o codigo local.
+    echo [ERRO] Nao foi possivel atualizar via git.
+    pause
+    exit /b 1
   )
 ) else (
-  echo [AVISO] Pasta sem .git — atualize o codigo manualmente e rode de novo.
+  echo [ERRO] Pasta sem .git.
+  echo Baixe o projeto atualizado ou clone de novo:
+  echo   git clone https://github.com/piotoassessoria-cloud/farm-pro-plus
+  pause
+  exit /b 1
 )
 
 echo.
@@ -36,5 +42,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Pronto. Agora use Iniciar_Farm_Pro_Plus.bat
+echo OK. Agora rode Iniciar_Farm_Pro_Plus.bat
+echo No filtro Categoria deve aparecer: Milho (compra)
 pause
