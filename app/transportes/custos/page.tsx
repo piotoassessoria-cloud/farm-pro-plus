@@ -41,14 +41,15 @@ import {
   calcularKmPorLitro,
   ehManutencaoPorValidade,
   fechadoDeStatusPagamento,
+  categoriaDespesaCorrespondeFiltro,
   listarCategoriasDespesaAgrupadas,
-  listarCategoriasDespesaTodas,
+  montarOpcoesCategoriaCustos,
+  normalizarCategoriaFiltro,
   rotuloCategoriaDespesa,
   rotuloStatusPagamentoCusto,
   rotuloTipoManutencao,
   statusPagamentoDeFechado,
   type AbastecimentoDto,
-  type CategoriaDespesaOpcao,
   type DespesaTransporteDto,
   type MotoristaDto,
   type StatusPagamentoCusto,
@@ -105,33 +106,27 @@ export default function TransportesCustosPage() {
   const [modalMotorista, setModalMotorista] = useState(false)
   const [modalCategoria, setModalCategoria] = useState(false)
   const [contaId, setContaId] = useState<string>('default')
-  const [categorias, setCategorias] = useState<CategoriaDespesaOpcao[]>(() =>
-    listarCategoriasDespesaTodas(undefined, 'todas'),
-  )
+  const [categoriasTick, setCategoriasTick] = useState(0)
   const [centrosFazenda, setCentrosFazenda] = useState<CentroFazendaOpt[]>([])
   const [safras, setSafras] = useState<SafraOpt[]>([])
 
   const avisar = useCallback((text: string) => setToast({ text, tick: Date.now() }), [])
-
-  const categoriasAgrupadas = useMemo(
-    () => listarCategoriasDespesaAgrupadas(contaId, 'todas'),
-    [contaId, categorias],
-  )
 
   useEffect(() => {
     void (async () => {
       const sessao = await buscarSessao()
       const cid = sessao?.contaId || 'default'
       setContaId(cid)
-      setCategorias(listarCategoriasDespesaTodas(cid, 'todas'))
+      setCategoriasTick((n) => n + 1)
     })()
   }, [])
 
   const carregar = useCallback(async () => {
     setCarregando(true)
     try {
+      // Categoria filtra no cliente (normalizado). Assim o seletor também enxerga
+      // categorias já gravadas nos lançamentos (ex.: Milho).
       const params = new URLSearchParams()
-      if (filtroCategoria) params.set('categoria', filtroCategoria)
       if (filtroPlaca) params.set('veiculoPlaca', filtroPlaca)
       if (filtroMotorista) params.set('motoristaId', filtroMotorista)
       const qs = params.toString()
@@ -171,11 +166,52 @@ export default function TransportesCustosPage() {
     } finally {
       setCarregando(false)
     }
-  }, [avisar, filtroCategoria, filtroMotorista, filtroPlaca])
+  }, [avisar, filtroMotorista, filtroPlaca])
 
   useEffect(() => {
     void carregar()
   }, [carregar])
+
+  const categoriasNosLancamentos = useMemo(() => {
+    const unicos = new Set<string>()
+    for (const d of despesas) {
+      const cat = String(d.categoria || '').trim()
+      if (!cat) continue
+      unicos.add(cat)
+    }
+    return [...unicos]
+  }, [despesas])
+
+  const categorias = useMemo(
+    () => montarOpcoesCategoriaCustos(contaId, categoriasNosLancamentos),
+    // categoriasTick força reler personalizadas do storage após o "+"
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [contaId, categoriasNosLancamentos, categoriasTick],
+  )
+
+  const categoriasAgrupadas = useMemo(() => {
+    const base = listarCategoriasDespesaAgrupadas(contaId, 'todas')
+    const noGrupo = new Set(
+      base.flatMap((g) => g.opcoes.map((o) => normalizarCategoriaFiltro(o.value))),
+    )
+    const extras = categorias.filter((c) => !noGrupo.has(normalizarCategoriaFiltro(c.value)))
+    if (!extras.length) return base
+    return [
+      ...base,
+      {
+        grupo: 'FROTA' as const,
+        label: 'Personalizadas',
+        opcoes: extras,
+      },
+    ]
+  }, [contaId, categorias, categoriasTick])
+
+  const despesasFiltradas = useMemo(() => {
+    if (!filtroCategoria) return despesas
+    return despesas.filter((d) =>
+      categoriaDespesaCorrespondeFiltro(d.categoria, filtroCategoria, contaId),
+    )
+  }, [contaId, despesas, filtroCategoria])
 
   const veiculoFiltro = useMemo(
     () => veiculos.find((v) => v.placa === filtroPlaca) || null,
@@ -184,7 +220,10 @@ export default function TransportesCustosPage() {
 
   const kmL = veiculoFiltro ? calcularKmPorLitro(abastecimentos, veiculoFiltro.id) : null
 
-  const total = useMemo(() => despesas.reduce((s, d) => s + (d.valor || 0), 0), [despesas])
+  const total = useMemo(
+    () => despesasFiltradas.reduce((s, d) => s + (d.valor || 0), 0),
+    [despesasFiltradas],
+  )
 
   const ehDiesel = form.categoria === 'DIESEL' || form.categoria === 'DIESEL_S10'
   const ehArla = form.categoria === 'ARLA'
@@ -448,8 +487,10 @@ export default function TransportesCustosPage() {
           <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" /> Carregando…
           </div>
-        ) : despesas.length === 0 ? (
-          <p className="py-6 text-sm text-muted-foreground">Nenhum custo lançado.</p>
+        ) : despesasFiltradas.length === 0 ? (
+          <p className="py-6 text-sm text-muted-foreground">
+            {despesas.length === 0 ? 'Nenhum custo lançado.' : 'Nenhum custo nesta categoria.'}
+          </p>
         ) : (
           <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
             <table className="min-w-full text-left text-sm">
@@ -469,7 +510,7 @@ export default function TransportesCustosPage() {
                 </tr>
               </thead>
               <tbody>
-                {despesas.map((item) => (
+                {despesasFiltradas.map((item) => (
                   <tr key={item.id} className="border-b border-slate-100 last:border-b-0 hover:bg-slate-50/80">
                     <td className={TD_LANCAMENTO}>{formatDataBr(item.data)}</td>
                     <td className={TD_LANCAMENTO}>
@@ -938,7 +979,7 @@ export default function TransportesCustosPage() {
         onClose={() => setModalCategoria(false)}
         contaId={contaId}
         onCriado={(item) => {
-          setCategorias(listarCategoriasDespesaTodas(contaId, 'todas'))
+          setCategoriasTick((n) => n + 1)
           setForm((f) => ({ ...f, categoria: item.value }))
         }}
       />

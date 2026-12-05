@@ -15,6 +15,7 @@ export async function GET(request: Request) {
     de: searchParams.get('de'),
     ate: searchParams.get('ate'),
     veiculoPlaca: searchParams.get('veiculoPlaca'),
+    motoristaId: searchParams.get('motoristaId'),
     motoristaNome: searchParams.get('motoristaNome'),
     categoria: searchParams.get('categoria'),
   })

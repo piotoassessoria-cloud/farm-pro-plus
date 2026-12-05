@@ -506,7 +506,7 @@ export const CATEGORIAS_DESPESA_ADMIN = [
 
 /** Fazenda / insumos (compra de carga e commodities). */
 export const CATEGORIAS_DESPESA_FAZENDA = [
-  { value: 'MILHO', label: 'Compra de Milho' },
+  { value: 'MILHO', label: 'Milho (compra)' },
 ] as const
 
 /** Lista completa de Transportes/Custos (Frota + Operação + Admin + Fazenda). */
@@ -698,6 +698,71 @@ export function rotuloCategoriaDespesa(categoria: string, contaId?: string | nul
   if (fixa) return fixa.label
   const extra = listarCategoriasDespesaExtras(contaId).find((item) => item.value === categoria)
   return extra?.label ?? categoria
+}
+
+/** Comparação estável de categoria (acento/caixa/espaço). */
+export function normalizarCategoriaFiltro(valor: string) {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+}
+
+/**
+ * Opções do filtro/modal de Custos:
+ * lista padrão (com Milho) + personalizadas da conta + categorias já usadas nos lançamentos.
+ */
+export function montarOpcoesCategoriaCustos(
+  contaId?: string | null,
+  categoriasNosLancamentos: Iterable<string> = [],
+): CategoriaDespesaOpcao[] {
+  const base = listarCategoriasDespesaTodas(contaId, 'todas')
+  const porChave = new Map<string, CategoriaDespesaOpcao>()
+
+  const registrar = (op: CategoriaDespesaOpcao) => {
+    const value = String(op.value || '').trim()
+    const label = String(op.label || '').trim()
+    if (!value || !label) return
+    const chaveValor = normalizarCategoriaFiltro(value)
+    const chaveLabel = normalizarCategoriaFiltro(label)
+    if (!porChave.has(chaveValor)) porChave.set(chaveValor, { value, label, grupo: op.grupo })
+    if (!porChave.has(chaveLabel)) porChave.set(chaveLabel, { value, label, grupo: op.grupo })
+  }
+
+  for (const op of base) registrar(op)
+
+  for (const raw of categoriasNosLancamentos) {
+    const value = String(raw || '').trim()
+    if (!value) continue
+    const chave = normalizarCategoriaFiltro(value)
+    if (porChave.has(chave)) continue
+    const label = rotuloCategoriaDespesa(value, contaId)
+    registrar({ value, label: label || value })
+  }
+
+  const saida: CategoriaDespesaOpcao[] = []
+  const vistoValue = new Set<string>()
+  for (const op of porChave.values()) {
+    const chave = normalizarCategoriaFiltro(op.value)
+    if (vistoValue.has(chave)) continue
+    vistoValue.add(chave)
+    saida.push(op)
+  }
+  return saida
+}
+
+export function categoriaDespesaCorrespondeFiltro(
+  categoriaLancamento: string,
+  filtroCategoria: string,
+  contaId?: string | null,
+) {
+  if (!filtroCategoria) return true
+  const alvo = normalizarCategoriaFiltro(filtroCategoria)
+  const valor = normalizarCategoriaFiltro(categoriaLancamento)
+  if (valor === alvo) return true
+  const rotulo = normalizarCategoriaFiltro(rotuloCategoriaDespesa(categoriaLancamento, contaId))
+  return rotulo === alvo
 }
 
 export function rotuloTipoManutencao(tipo?: string | null) {
