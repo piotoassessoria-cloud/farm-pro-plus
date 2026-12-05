@@ -34,6 +34,8 @@ exit /b 1
 echo Iniciando o servidor em http://localhost:3000 ...
 echo O navegador abrira automaticamente em 3 segundos.
 echo.
+echo Se faltarem correcoes recentes, rode antes Atualizar_Farm_Pro_Plus.bat
+echo.
 echo Mantenha esta janela aberta enquanto usar o sistema.
 echo Para encerrar com seguranca, pressione Ctrl + C.
 echo ========================================================
