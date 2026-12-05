@@ -504,16 +504,17 @@ export const CATEGORIAS_DESPESA_ADMIN = [
   { value: 'IMPOSTOS', label: 'Impostos' },
 ] as const
 
-/** Fazenda / insumos (Compras e Plantio) — não misturar na lista padrão de frota. */
+/** Fazenda / insumos (compra de carga e commodities). */
 export const CATEGORIAS_DESPESA_FAZENDA = [
-  { value: 'MILHO', label: 'Milho (compra)' },
+  { value: 'MILHO', label: 'Compra de Milho' },
 ] as const
 
-/** Lista padrão de Transportes/Custos (Frota + Operação + Admin). Sem commodities agrícolas. */
+/** Lista completa de Transportes/Custos (Frota + Operação + Admin + Fazenda). */
 export const CATEGORIAS_DESPESA_TRANSPORTE = [
   ...CATEGORIAS_DESPESA_FROTA,
   ...CATEGORIAS_DESPESA_OPERACAO,
   ...CATEGORIAS_DESPESA_ADMIN,
+  ...CATEGORIAS_DESPESA_FAZENDA,
 ] as const
 
 export const SISTEMAS_PREVENTIVA = [
@@ -613,11 +614,7 @@ export function salvarCategoriaDespesaExtra(
   const label = nome.trim()
   if (!label) throw new Error('Informe o nome da categoria.')
   const value = slugCategoria(label)
-  const fixas = [
-    ...CATEGORIAS_DESPESA_TRANSPORTE,
-    ...CATEGORIAS_DESPESA_FAZENDA,
-  ]
-  const existenteFixo = fixas.find(
+  const existenteFixo = CATEGORIAS_DESPESA_TRANSPORTE.find(
     (c) => c.value === value || c.label.toLowerCase() === label.toLowerCase(),
   )
   if (existenteFixo) return { value: existenteFixo.value, label: existenteFixo.label }
@@ -703,9 +700,7 @@ export function listarCategoriasDespesaAgrupadas(
 
 export function rotuloCategoriaDespesa(categoria: string, contaId?: string | null) {
   if (categoria === 'DIESEL_S10') return 'Diesel'
-  const fixa = [...CATEGORIAS_DESPESA_TRANSPORTE, ...CATEGORIAS_DESPESA_FAZENDA].find(
-    (item) => item.value === categoria,
-  )
+  const fixa = CATEGORIAS_DESPESA_TRANSPORTE.find((item) => item.value === categoria)
   if (fixa) return fixa.label
   const extra = listarCategoriasDespesaExtras(contaId).find((item) => item.value === categoria)
   return extra?.label ?? categoria

@@ -106,7 +106,7 @@ export default function TransportesCustosPage() {
   const [modalCategoria, setModalCategoria] = useState(false)
   const [contaId, setContaId] = useState<string>('default')
   const [categorias, setCategorias] = useState<CategoriaDespesaOpcao[]>(() =>
-    listarCategoriasDespesaTodas(undefined, 'frota'),
+    listarCategoriasDespesaTodas(undefined, 'todas'),
   )
   const [centrosFazenda, setCentrosFazenda] = useState<CentroFazendaOpt[]>([])
   const [safras, setSafras] = useState<SafraOpt[]>([])
@@ -114,7 +114,7 @@ export default function TransportesCustosPage() {
   const avisar = useCallback((text: string) => setToast({ text, tick: Date.now() }), [])
 
   const categoriasAgrupadas = useMemo(
-    () => listarCategoriasDespesaAgrupadas(contaId, 'frota'),
+    () => listarCategoriasDespesaAgrupadas(contaId, 'todas'),
     [contaId, categorias],
   )
 
@@ -123,7 +123,7 @@ export default function TransportesCustosPage() {
       const sessao = await buscarSessao()
       const cid = sessao?.contaId || 'default'
       setContaId(cid)
-      setCategorias(listarCategoriasDespesaTodas(cid, 'frota'))
+      setCategorias(listarCategoriasDespesaTodas(cid, 'todas'))
     })()
   }, [])
 
@@ -938,7 +938,7 @@ export default function TransportesCustosPage() {
         onClose={() => setModalCategoria(false)}
         contaId={contaId}
         onCriado={(item) => {
-          setCategorias(listarCategoriasDespesaTodas(contaId, 'frota'))
+          setCategorias(listarCategoriasDespesaTodas(contaId, 'todas'))
           setForm((f) => ({ ...f, categoria: item.value }))
         }}
       />
