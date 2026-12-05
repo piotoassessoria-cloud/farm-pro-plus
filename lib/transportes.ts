@@ -643,18 +643,12 @@ function fixasPorModulo(modulo: ModuloCategoriasLancamento): CategoriaDespesaOpc
   if (modulo === 'fazenda') {
     return CATEGORIAS_DESPESA_FAZENDA.map((c) => ({ ...c, grupo: 'FAZENDA' as const }))
   }
-  if (modulo === 'todas') {
-    return [
-      ...CATEGORIAS_DESPESA_FROTA.map((c) => ({ ...c, grupo: 'FROTA' as const })),
-      ...CATEGORIAS_DESPESA_OPERACAO.map((c) => ({ ...c, grupo: 'OPERACAO' as const })),
-      ...CATEGORIAS_DESPESA_ADMIN.map((c) => ({ ...c, grupo: 'ADMIN' as const })),
-      ...CATEGORIAS_DESPESA_FAZENDA.map((c) => ({ ...c, grupo: 'FAZENDA' as const })),
-    ]
-  }
+  // Frota/Custos também precisa de Compra de Milho no filtro (lançamentos MILHO na frota).
   return [
     ...CATEGORIAS_DESPESA_FROTA.map((c) => ({ ...c, grupo: 'FROTA' as const })),
     ...CATEGORIAS_DESPESA_OPERACAO.map((c) => ({ ...c, grupo: 'OPERACAO' as const })),
     ...CATEGORIAS_DESPESA_ADMIN.map((c) => ({ ...c, grupo: 'ADMIN' as const })),
+    ...CATEGORIAS_DESPESA_FAZENDA.map((c) => ({ ...c, grupo: 'FAZENDA' as const })),
   ]
 }
 
