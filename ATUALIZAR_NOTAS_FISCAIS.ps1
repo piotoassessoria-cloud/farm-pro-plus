@@ -21,8 +21,14 @@ New-Item -ItemType Directory -Force -Path '.\app\transportes\custos' | Out-Null
 New-Item -ItemType Directory -Force -Path '.\lib' | Out-Null
 
 Write-Host "1) Baixando arquivos corrigidos do GitHub..." -ForegroundColor Yellow
+New-Item -ItemType Directory -Force -Path '.\components\nota-fiscal' | Out-Null
+New-Item -ItemType Directory -Force -Path '.\lib\ia' | Out-Null
 Invoke-WebRequest "$base/app/transportes/custos/page.tsx" -OutFile '.\app\transportes\custos\page.tsx'
 Invoke-WebRequest "$base/lib/transportes.ts" -OutFile '.\lib\transportes.ts'
+Invoke-WebRequest "$base/components/nota-fiscal/additional-info-dialog.tsx" -OutFile '.\components\nota-fiscal\additional-info-dialog.tsx'
+Invoke-WebRequest "$base/lib/acervo-agricola.ts" -OutFile '.\lib\acervo-agricola.ts'
+Invoke-WebRequest "$base/lib/ia/consultar-fiscal.ts" -OutFile '.\lib\ia\consultar-fiscal.ts'
+Invoke-WebRequest "$base/lib/ia/fiscal-system.ts" -OutFile '.\lib\ia\fiscal-system.ts'
 
 Write-Host "2) Apagando build antigo (.next)..." -ForegroundColor Yellow
 if (Test-Path '.\.next') { Remove-Item -Recurse -Force '.\.next' }

@@ -161,16 +161,56 @@ export const OBSERVACOES_FISCAIS_PADRAO: string[] = [
 export const OBSERVACAO_TRANSFERENCIA_ATIVO =
   'Transferência de bem do ativo imobilizado para outro estabelecimento do mesmo produtor rural. Operação não sujeita ao ICMS nos termos do art. 4º, inciso XIV, da Lei Complementar nº 87/96.'
 
+function ehTransferenciaAtivo(tipoNota?: string | null, cfop?: string | null) {
+  const digitos = String(cfop || '').replace(/\D/g, '')
+  return (
+    tipoNota === 'transferencia' ||
+    ['1552', '5552', '5152', '6152', '5408', '6408'].includes(digitos)
+  )
+}
+
+/** Chave estável dos dados da nota que influenciam a frase complementar. */
+export function chaveObservacaoComplementar(opcoes: {
+  tipoNota?: string | null
+  cfop?: string | null
+  totalNota: number
+}) {
+  const total = Number.isFinite(opcoes.totalNota) ? Number(opcoes.totalNota.toFixed(2)) : 0
+  return [
+    String(opcoes.tipoNota || '').trim().toLowerCase(),
+    String(opcoes.cfop || '').replace(/\D/g, ''),
+    total.toFixed(2),
+  ].join('|')
+}
+
+/**
+ * Frase padronizada para Inf. Complementares a partir dos dados da nota.
+ * Mesmos dados → mesmo texto (sem variação entre cliques).
+ */
+export function montarObservacaoComplementarDeterministica(opcoes: {
+  tipoNota?: string | null
+  cfop?: string | null
+  totalNota: number
+  textoFunrural: string
+}): string {
+  const partes: string[] = []
+  if (ehTransferenciaAtivo(opcoes.tipoNota, opcoes.cfop)) {
+    partes.push(OBSERVACAO_TRANSFERENCIA_ATIVO)
+  } else {
+    partes.push('Produto de produção própria do estabelecimento rural.')
+  }
+  const funrural = String(opcoes.textoFunrural || '').trim()
+  if (funrural) partes.push(funrural)
+  return partes.join(' ').replace(/\s+/g, ' ').trim()
+}
+
 /** Frases padrão priorizadas pelo tipo/CFOP (e opcionalmente sugestão da IA). */
 export function observacoesPadraoPorContexto(opcoes: {
   tipoNota?: string | null
   cfop?: string | null
   sugestaoIa?: string | null
 }): string[] {
-  const cfop = String(opcoes.cfop || '').replace(/\D/g, '')
-  const transferencia =
-    opcoes.tipoNota === 'transferencia' ||
-    ['1552', '5552', '5152', '6152', '5408', '6408'].includes(cfop)
+  const transferencia = ehTransferenciaAtivo(opcoes.tipoNota, opcoes.cfop)
 
   const prioridade: string[] = []
   const sugestao = String(opcoes.sugestaoIa || '').trim()

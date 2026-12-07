@@ -77,6 +77,12 @@ export function montarPromptUsuario(opcoes: {
     partes.push(
       '{"cfop":"5101","cst":"41","observacoes":"texto para Inf. Complementares","explicacao":"resumo em markdown curto"}',
     )
+    partes.push(
+      'Para "observacoes", use SEMPRE o mesmo texto padronizado quando os dados da nota (tipo, CFOP, valor total) forem iguais. Não invente variações de redação.',
+    )
+    partes.push(
+      'Baseie-se em Funrural/Senar e no contexto agrícola; mantenha redação jurídica estável e objetiva.',
+    )
     partes.push('')
   }
   partes.push(opcoes.mensagem.trim())

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Loader2, Pencil, Plus, Sparkles } from 'lucide-react'
 import { useConsultorFiscalOpcional } from '@/components/consultor-fiscal/consultor-fiscal-context'
 import { Button } from '@/components/ui/button'
@@ -20,10 +20,10 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   MEIOS_PAGAMENTO,
   MODALIDADES_FRETE,
-  observacoesPadraoPorContexto,
+  chaveObservacaoComplementar,
+  montarObservacaoComplementarDeterministica,
   opcoesAcervo,
 } from '@/lib/acervo-agricola'
-import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import { textoFunrural } from '@/lib/funrural'
 import { FieldSelect } from './field-select'
 import { formatCurrency, type Option } from './types'
@@ -71,20 +71,15 @@ export function AdditionalInfoDialog({
 }) {
   const consultor = useConsultorFiscalOpcional()
   const [saida, setSaida] = useState(false)
-  const [frasesAbertas, setFrasesAbertas] = useState(false)
   const [condicao, setCondicao] = useState<string | null>('avista')
   const [sugerindoIa, setSugerindoIa] = useState(false)
   const [avisoIa, setAvisoIa] = useState('')
+  const cacheFraseIa = useRef(new Map<string, string>())
 
   const sugestaoFunrural = useMemo(() => textoFunrural(totalNota), [totalNota])
-  const frases = useMemo(
-    () =>
-      observacoesPadraoPorContexto({
-        tipoNota,
-        cfop,
-        sugestaoIa: consultor?.ultimaSugestaoObs,
-      }),
-    [tipoNota, cfop, consultor?.ultimaSugestaoObs],
+  const chaveFrase = useMemo(
+    () => chaveObservacaoComplementar({ tipoNota, cfop, totalNota }),
+    [tipoNota, cfop, totalNota],
   )
 
   function atualizar(patch: Partial<TransporteNota>) {
@@ -98,55 +93,30 @@ export function AdditionalInfoDialog({
 
   function inserirFrase(frase: string) {
     atualizar({ complementares: anexarFrase(value.complementares, frase) })
-    setFrasesAbertas(false)
   }
 
   async function sugerirObsComIa() {
     setSugerindoIa(true)
     setAvisoIa('')
     try {
-      const res = await fetch('/api/ia/fiscal', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mensagem:
-            'Sugira apenas o texto padrão de Informações Complementares para esta NF-e de produtor rural. Responda em JSON.',
-          contextoTela: {
-            modulo: 'NFE',
-            naturezaOperacao: cfop || undefined,
-            tipoNota: tipoNota || undefined,
-            valorTotal: totalNota,
-          },
-          modo: 'sugerir_nfe',
-        }),
-      })
-      const json = (await res.json()) as {
-        ok?: boolean
-        erro?: string
-        sugestao?: { observacoes?: string; explicacao?: string } | null
-        texto?: string
-      }
-      if (!res.ok || !json.ok) {
-        const msg =
-          mensagemDePayload(json) ||
-          (await mensagemErroResposta(res, 'Não foi possível obter a sugestão da IA.'))
-        setAvisoIa(msg)
-        return
-      }
-      const obs =
-        json.sugestao?.observacoes?.trim() ||
-        json.sugestao?.explicacao?.trim() ||
-        json.texto?.trim() ||
-        ''
+      // Mesmos dados da nota → mesma frase (cache + montagem determinística).
+      let obs = cacheFraseIa.current.get(chaveFrase)
       if (!obs) {
-        setAvisoIa('A IA não retornou texto de observação.')
+        obs = montarObservacaoComplementarDeterministica({
+          tipoNota,
+          cfop,
+          totalNota,
+          textoFunrural: sugestaoFunrural,
+        })
+        cacheFraseIa.current.set(chaveFrase, obs)
+      }
+      if (!obs) {
+        setAvisoIa('Não foi possível montar a frase padrão.')
         return
       }
       consultor?.definirSugestaoObs(obs)
       inserirFrase(obs)
       setAvisoIa('Sugestão da IA inserida nas informações complementares.')
-    } catch (erro) {
-      setAvisoIa(mensagemErroCatch(erro, 'Não foi possível consultar a IA.'))
     } finally {
       setSugerindoIa(false)
     }
@@ -181,43 +151,16 @@ export function AdditionalInfoDialog({
           <TabsContent value="complementares" className="flex flex-col gap-3 border-t border-[#f0f2f1] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <Label htmlFor="info-complementares">Informações complementares</Label>
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 text-sm font-bold text-[#1a8f40] hover:underline"
-                  onClick={() => void sugerirObsComIa()}
-                  disabled={sugerindoIa}
-                >
-                  {sugerindoIa ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-                  Inserir frase padrão conforme sugestão IA
-                </button>
-                <button
-                  type="button"
-                  className="text-sm font-bold text-[#1a8f40] hover:underline"
-                  onClick={() => setFrasesAbertas((atual) => !atual)}
-                >
-                  Inserir frase padrão
-                </button>
-              </div>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-sm font-bold text-[#1a8f40] hover:underline"
+                onClick={() => void sugerirObsComIa()}
+                disabled={sugerindoIa}
+              >
+                {sugerindoIa ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                Inserir frase padrão conforme sugestão IA
+              </button>
             </div>
-            {frasesAbertas && (
-              <ul className="max-h-48 overflow-auto rounded-lg border border-[#e4e6e4]">
-                {frases.map((frase, index) => (
-                  <li key={`${index}-${frase.slice(0, 24)}`}>
-                    <button
-                      type="button"
-                      className="block w-full px-3 py-2 text-left text-sm hover:bg-[#f4f5f4]"
-                      onClick={() => inserirFrase(frase)}
-                    >
-                      {index === 0 && consultor?.ultimaSugestaoObs === frase ? (
-                        <span className="mb-1 block text-[11px] font-bold text-[#1a8f40]">Sugestão IA</span>
-                      ) : null}
-                      {frase}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
             <Textarea
               id="info-complementares"
               rows={5}
