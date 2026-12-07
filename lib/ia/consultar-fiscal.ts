@@ -104,6 +104,7 @@ export async function consultarFiscalIa(opcoes: {
     generationConfig: {
       // sugerir_nfe precisa ser estável: mesmos dados → mesma observação.
       temperature: modo === 'sugerir_nfe' ? 0 : 0.2,
+      topP: modo === 'sugerir_nfe' ? 1 : 0.95,
       maxOutputTokens: 2048,
       ...(modo === 'sugerir_nfe' ? { responseMimeType: 'application/json' } : {}),
     },

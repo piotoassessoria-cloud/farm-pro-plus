@@ -17,13 +17,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { MEIOS_PAGAMENTO, MODALIDADES_FRETE, opcoesAcervo } from '@/lib/acervo-agricola'
+import { mensagemDePayload, mensagemErroCatch, mensagemErroResposta } from '@/lib/api-cliente'
 import {
-  MEIOS_PAGAMENTO,
-  MODALIDADES_FRETE,
-  chaveObservacaoComplementar,
-  montarObservacaoComplementarDeterministica,
-  opcoesAcervo,
-} from '@/lib/acervo-agricola'
+  chaveCacheObsComplementar,
+  montarObsComplementarPadrao,
+} from '@/lib/ia/obs-complementar-padrao'
 import { textoFunrural } from '@/lib/funrural'
 import { FieldSelect } from './field-select'
 import { formatCurrency, type Option } from './types'
@@ -48,12 +47,19 @@ const condicoesPagamento: Option[] = [
   { value: 'aprazo', label: 'A prazo' },
 ]
 
+/** Anexa sem duplicar parágrafos já presentes (evita Funrural + IA repetidos). */
 function anexarFrase(atual: string, frase: string) {
   const base = String(atual || '').trim()
   const nova = String(frase || '').trim()
   if (!nova) return base
   if (base.includes(nova)) return base
-  return `${base}${base ? '\n\n' : ''}${nova}`.trim()
+  const paragrafos = nova
+    .split(/\n\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const faltando = paragrafos.filter((p) => !base.includes(p))
+  if (!faltando.length) return base
+  return `${base}${base ? '\n\n' : ''}${faltando.join('\n\n')}`.trim()
 }
 
 export function AdditionalInfoDialog({
@@ -77,10 +83,34 @@ export function AdditionalInfoDialog({
   const cacheFraseIa = useRef(new Map<string, string>())
 
   const sugestaoFunrural = useMemo(() => textoFunrural(totalNota), [totalNota])
-  const chaveFrase = useMemo(
-    () => chaveObservacaoComplementar({ tipoNota, cfop, totalNota }),
-    [tipoNota, cfop, totalNota],
+  const dadosObs = useMemo(
+    () => ({
+      tipoNota,
+      cfop,
+      totalNota,
+      frete: value.frete,
+      placa: value.placa,
+      ufPlaca: value.ufPlaca,
+      volumes: value.volumes,
+      especie: value.especie,
+      pesoBruto: value.pesoBruto,
+      pesoLiquido: value.pesoLiquido,
+      incluirFunrural: false as const,
+    }),
+    [
+      tipoNota,
+      cfop,
+      totalNota,
+      value.frete,
+      value.placa,
+      value.ufPlaca,
+      value.volumes,
+      value.especie,
+      value.pesoBruto,
+      value.pesoLiquido,
+    ],
   )
+  const chaveFrase = useMemo(() => chaveCacheObsComplementar(dadosObs), [dadosObs])
 
   function atualizar(patch: Partial<TransporteNota>) {
     const proximo = { ...value, ...patch }
@@ -99,15 +129,52 @@ export function AdditionalInfoDialog({
     setSugerindoIa(true)
     setAvisoIa('')
     try {
-      // Mesmos dados da nota → mesma frase (cache + montagem determinística).
+      // Cache local: mesmo preenchimento → mesma string, sem novo request.
       let obs = cacheFraseIa.current.get(chaveFrase)
       if (!obs) {
-        obs = montarObservacaoComplementarDeterministica({
-          tipoNota,
-          cfop,
-          totalNota,
-          textoFunrural: sugestaoFunrural,
+        const res = await fetch('/api/ia/fiscal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mensagem: 'Gerar frase padrão de Informações Complementares.',
+            contextoTela: {
+              modulo: 'NFE',
+              tipoNota: tipoNota || undefined,
+              naturezaOperacao: cfop || undefined,
+              valorTotal: totalNota,
+              frete: value.frete || undefined,
+              placa: value.placa || undefined,
+              ufPlaca: value.ufPlaca || undefined,
+              volumes: value.volumes || undefined,
+              especie: value.especie || undefined,
+              pesoBruto: value.pesoBruto || undefined,
+              pesoLiquido: value.pesoLiquido || undefined,
+            },
+            modo: 'sugerir_obs_complementar',
+          }),
         })
+        const json = (await res.json()) as {
+          ok?: boolean
+          erro?: string
+          sugestao?: { observacoes?: string } | null
+          texto?: string
+        }
+        if (!res.ok || !json.ok) {
+          // Fallback local determinístico (sem Funrural).
+          obs = montarObsComplementarPadrao(dadosObs)
+          if (!obs) {
+            setAvisoIa(
+              mensagemDePayload(json) ||
+                (await mensagemErroResposta(res, 'Não foi possível obter a sugestão da IA.')),
+            )
+            return
+          }
+        } else {
+          obs =
+            json.sugestao?.observacoes?.trim() ||
+            json.texto?.trim() ||
+            montarObsComplementarPadrao(dadosObs)
+        }
         cacheFraseIa.current.set(chaveFrase, obs)
       }
       if (!obs) {
@@ -117,6 +184,16 @@ export function AdditionalInfoDialog({
       consultor?.definirSugestaoObs(obs)
       inserirFrase(obs)
       setAvisoIa('Sugestão da IA inserida nas informações complementares.')
+    } catch (erro) {
+      const local = montarObsComplementarPadrao(dadosObs)
+      if (local) {
+        cacheFraseIa.current.set(chaveFrase, local)
+        consultor?.definirSugestaoObs(local)
+        inserirFrase(local)
+        setAvisoIa('Sugestão da IA inserida nas informações complementares.')
+      } else {
+        setAvisoIa(mensagemErroCatch(erro, 'Não foi possível consultar a IA.'))
+      }
     } finally {
       setSugerindoIa(false)
     }

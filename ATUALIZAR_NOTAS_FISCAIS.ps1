@@ -29,8 +29,12 @@ Invoke-WebRequest "$base/components/nota-fiscal/additional-info-dialog.tsx" -Out
 Invoke-WebRequest "$base/lib/acervo-agricola.ts" -OutFile '.\lib\acervo-agricola.ts'
 Invoke-WebRequest "$base/lib/ia/consultar-fiscal.ts" -OutFile '.\lib\ia\consultar-fiscal.ts'
 Invoke-WebRequest "$base/lib/ia/fiscal-system.ts" -OutFile '.\lib\ia\fiscal-system.ts'
+Invoke-WebRequest "$base/lib/ia/obs-complementar-padrao.ts" -OutFile '.\lib\ia\obs-complementar-padrao.ts'
+New-Item -ItemType Directory -Force -Path '.\app\api\ia\fiscal' | Out-Null
+Invoke-WebRequest "$base/app/api/ia/fiscal/route.ts" -OutFile '.\app\api\ia\fiscal\route.ts'
 New-Item -ItemType Directory -Force -Path '.\lib\nfe' | Out-Null
 Invoke-WebRequest "$base/lib/nfe/municipios.ts" -OutFile '.\lib\nfe\municipios.ts'
+Invoke-WebRequest "$base/lib/acervo-agricola.ts" -OutFile '.\lib\acervo-agricola.ts'
 
 Write-Host "2) Apagando build antigo (.next)..." -ForegroundColor Yellow
 if (Test-Path '.\.next') { Remove-Item -Recurse -Force '.\.next' }

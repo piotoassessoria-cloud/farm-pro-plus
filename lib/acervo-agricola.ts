@@ -184,24 +184,21 @@ export function chaveObservacaoComplementar(opcoes: {
 }
 
 /**
- * Frase padronizada para Inf. Complementares a partir dos dados da nota.
- * Mesmos dados → mesmo texto (sem variação entre cliques).
+ * @deprecated Preferir montarObsComplementarPadrao em lib/ia/obs-complementar-padrao.ts
+ * Mantido para compat: NÃO inclui Funrural (evita duplicar com o botão Funrural/Senar).
  */
 export function montarObservacaoComplementarDeterministica(opcoes: {
   tipoNota?: string | null
   cfop?: string | null
   totalNota: number
-  textoFunrural: string
+  textoFunrural?: string
 }): string {
-  const partes: string[] = []
-  if (ehTransferenciaAtivo(opcoes.tipoNota, opcoes.cfop)) {
-    partes.push(OBSERVACAO_TRANSFERENCIA_ATIVO)
-  } else {
-    partes.push('Produto de produção própria do estabelecimento rural.')
-  }
-  const funrural = String(opcoes.textoFunrural || '').trim()
-  if (funrural) partes.push(funrural)
-  return partes.join(' ').replace(/\s+/g, ' ').trim()
+  if (ehTransferenciaAtivo(opcoes.tipoNota, opcoes.cfop)) return OBSERVACAO_TRANSFERENCIA_ATIVO
+  return [
+    'Produto de produção própria do estabelecimento rural.',
+    'Mercadoria destinada à comercialização, saída de produção do estabelecimento do produtor rural.',
+    'ICMS diferido conforme a legislação do estado de origem da mercadoria.',
+  ].join('\n\n')
 }
 
 /** Frases padrão priorizadas pelo tipo/CFOP (e opcionalmente sugestão da IA). */
