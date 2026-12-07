@@ -16,7 +16,22 @@ for (const [codigo, nome, uf, cep] of tabela as Linha[]) {
 }
 
 export function buscarMunicipio(municipio: string, uf: string): MunicipioIbge | null {
-  return POR_CHAVE.get(`${normalizar(municipio)}|${uf.trim().toUpperCase()}`) ?? null
+  const ufN = uf.trim().toUpperCase()
+  for (const nome of variantesNomeMunicipio(normalizar(municipio))) {
+    const hit = POR_CHAVE.get(`${nome}|${ufN}`)
+    if (hit) return hit
+  }
+  return null
+}
+
+/** Grafias comuns que o IBGE e o cadastro divergem (Isabel/Izabel etc.). */
+function variantesNomeMunicipio(nome: string): string[] {
+  const base = String(nome || '').trim()
+  if (!base) return []
+  const saida = new Set<string>([base])
+  if (/\bisabel\b/.test(base)) saida.add(base.replace(/\bisabel\b/g, 'izabel'))
+  if (/\bizabel\b/.test(base)) saida.add(base.replace(/\bizabel\b/g, 'isabel'))
+  return [...saida]
 }
 
 export function listarMunicipios(): MunicipioLista[] {
