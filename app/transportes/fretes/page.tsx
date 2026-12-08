@@ -35,6 +35,7 @@ import {
   STATUS_VIAGEM,
   TIPOS_OPERACAO_FRETE,
   calcularSacas,
+  calcularToneladas,
   ehFreteProprioFazenda,
   rotuloStatusViagem,
   type MotoristaDto,
@@ -64,6 +65,7 @@ const formVazio = {
   reciboArquivo: [] as string[],
   qtdKg: '',
   valorSaca: '',
+  valorTonelada: '',
   freteTotal: '',
   valorPedagio: '',
   kmInicial: '',
@@ -165,8 +167,11 @@ export default function TransportesFretesPage() {
   const preview = useMemo(() => {
     const qtdKg = numeroBr(form.qtdKg) || 0
     const valorSaca = numeroBr(form.valorSaca) || 0
+    const valorTonelada = numeroBr(form.valorTonelada) || 0
     const sacas = calcularSacas(qtdKg)
-    const calculado = sacas * valorSaca
+    const toneladas = calcularToneladas(qtdKg)
+    const porTonelada = valorTonelada > 0
+    const calculado = porTonelada ? toneladas * valorTonelada : sacas * valorSaca
     const informado = numeroBr(form.freteTotal)
     const freteTotal = Number.isFinite(informado) && form.freteTotal.trim() !== '' ? informado : calculado
     const kmIni = numeroBr(form.kmInicial) || 0
@@ -174,15 +179,28 @@ export default function TransportesFretesPage() {
     const kmRodado = kmFim != null && kmFim > kmIni ? kmFim - kmIni : 0
     const sugestaoKm =
       kmRodado > 0 && custoKmSugestao != null ? kmRodado * custoKmSugestao : null
-    return { sacas, calculado, freteTotal, kmRodado, sugestaoKm }
-  }, [form.qtdKg, form.valorSaca, form.freteTotal, form.kmInicial, form.kmFinal, custoKmSugestao])
+    return { sacas, toneladas, porTonelada, calculado, freteTotal, kmRodado, sugestaoKm }
+  }, [
+    form.qtdKg,
+    form.valorSaca,
+    form.valorTonelada,
+    form.freteTotal,
+    form.kmInicial,
+    form.kmFinal,
+    custoKmSugestao,
+  ])
 
-  function atualizarQtdOuSaca(patch: Partial<typeof formVazio>) {
+  function atualizarQtdOuPreco(patch: Partial<typeof formVazio>) {
     setForm((f) => {
       const next = { ...f, ...patch }
       if (freteManual || ehFreteProprioFazenda(next.tipoOperacao)) return next
-      const sacas = calcularSacas(numeroBr(next.qtdKg) || 0)
-      const calculado = sacas * (numeroBr(next.valorSaca) || 0)
+      const qtdKg = numeroBr(next.qtdKg) || 0
+      const valorTonelada = numeroBr(next.valorTonelada) || 0
+      const valorSaca = numeroBr(next.valorSaca) || 0
+      const calculado =
+        valorTonelada > 0
+          ? calcularToneladas(qtdKg) * valorTonelada
+          : calcularSacas(qtdKg) * valorSaca
       return { ...next, freteTotal: calculado > 0 ? formatNumeroBr(calculado) : '' }
     })
   }
@@ -191,8 +209,13 @@ export default function TransportesFretesPage() {
     setEditando(item ?? null)
     const veiculo = item ? veiculos.find((v) => v.placa === item.veiculoPlaca) : veiculos[0]
     if (item) {
-      const sacas = calcularSacas(item.qtdKg || 0)
-      const calculado = sacas * (item.valorSaca || 0)
+      const qtdKg = item.qtdKg || 0
+      const valorTonelada = item.valorTonelada || 0
+      const valorSaca = item.valorSaca || 0
+      const calculado =
+        valorTonelada > 0
+          ? calcularToneladas(qtdKg) * valorTonelada
+          : calcularSacas(qtdKg) * valorSaca
       const total = item.freteTotal || 0
       setFreteManual(Math.abs(total - calculado) > 0.009)
       setForm({
@@ -213,7 +236,8 @@ export default function TransportesFretesPage() {
         romaneioArquivo: listaArquivos(item.romaneioArquivo),
         reciboArquivo: listaArquivos(item.reciboArquivo),
         qtdKg: item.qtdKg ? formatNumeroBr(item.qtdKg, 3) : '',
-        valorSaca: item.valorSaca ? formatNumeroBr(item.valorSaca) : '',
+        valorSaca: valorSaca ? formatNumeroBr(valorSaca) : '',
+        valorTonelada: valorTonelada ? formatNumeroBr(valorTonelada) : '',
         freteTotal: total ? formatNumeroBr(total) : '',
         valorPedagio: item.valorPedagio ? formatNumeroBr(item.valorPedagio) : '',
         kmInicial: item.kmInicial ? formatNumeroBr(item.kmInicial, 0) : '',
@@ -284,6 +308,7 @@ export default function TransportesFretesPage() {
           reciboArquivo: form.reciboArquivo || [],
           qtdKg: numeroBr(form.qtdKg) || 0,
           valorSaca: numeroBr(form.valorSaca) || 0,
+          valorTonelada: numeroBr(form.valorTonelada) || 0,
           freteTotal: proprio
             ? numeroBr(form.custoRateioInterno) || 0
             : form.freteTotal.trim() === ''
@@ -790,14 +815,24 @@ export default function TransportesFretesPage() {
             <Field
               label="Quantidade (kg)"
               value={form.qtdKg}
-              onChange={(qtdKg) => atualizarQtdOuSaca({ qtdKg })}
+              onChange={(qtdKg) => atualizarQtdOuPreco({ qtdKg })}
             />
             {!proprio ? (
               <>
                 <Field
                   label="Valor por saca (R$)"
                   value={form.valorSaca}
-                  onChange={(valorSaca) => atualizarQtdOuSaca({ valorSaca })}
+                  onChange={(valorSaca) =>
+                    atualizarQtdOuPreco({ valorSaca, valorTonelada: '' })
+                  }
+                  placeholder="0,00"
+                />
+                <Field
+                  label="Valor por tonelada (R$)"
+                  value={form.valorTonelada}
+                  onChange={(valorTonelada) =>
+                    atualizarQtdOuPreco({ valorTonelada, valorSaca: '' })
+                  }
                   placeholder="0,00"
                 />
                 <Field
@@ -822,10 +857,13 @@ export default function TransportesFretesPage() {
             {!proprio ? (
               <div className="rounded-lg bg-muted/50 px-3 py-2 text-sm sm:col-span-2">
                 Sacas (auto): <strong>{preview.sacas.toFixed(2)}</strong>
+                {' · '}
+                Toneladas (auto): <strong>{preview.toneladas.toFixed(3)}</strong>
                 {freteManual && preview.calculado > 0 ? (
                   <>
                     {' '}
-                    · Calculado por saca: <strong>{formatBRL(preview.calculado)}</strong>
+                    · Calculado por {preview.porTonelada ? 'tonelada' : 'saca'}:{' '}
+                    <strong>{formatBRL(preview.calculado)}</strong>
                   </>
                 ) : null}
                 {freteManual ? (

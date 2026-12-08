@@ -909,6 +909,8 @@ model ViagemFrete {
   qtdKg          Float    @default(0)
   sacas          Float    @default(0)
   valorSaca      Float    @default(0)
+  /// Valor do frete por tonelada (R$/t). Alternativa a valorSaca.
+  valorTonelada  Float    @default(0)
   freteTotal     Float    @default(0)
   valorPedagio   Float    @default(0)
   kmInicial      Float    @default(0)

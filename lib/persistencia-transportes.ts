@@ -610,15 +610,19 @@ function calcularSacasEFrete(
   valorSaca: number,
   sacasInformadas?: number | null,
   freteInformado?: number | null,
+  valorTonelada?: number | null,
 ) {
   const sacas =
     sacasInformadas != null && !Number.isNaN(Number(sacasInformadas))
       ? Number(sacasInformadas)
       : qtdKg / 60
+  const tonelada = Number(valorTonelada) || 0
   const freteTotal =
     freteInformado != null && !Number.isNaN(Number(freteInformado))
       ? Number(freteInformado)
-      : sacas * valorSaca
+      : tonelada > 0
+        ? (qtdKg / 1000) * tonelada
+        : sacas * valorSaca
   return { sacas, freteTotal }
 }
 
@@ -771,6 +775,7 @@ export async function upsertReceitaFrete(dado: {
   qtdKg?: number
   sacas?: number | null
   valorSaca?: number
+  valorTonelada?: number
   freteTotal?: number | null
   valorPedagio?: number
   kmInicial?: number
@@ -787,7 +792,14 @@ export async function upsertReceitaFrete(dado: {
   const contaId = dado.contaId || 'default'
   const qtdKg = Number(dado.qtdKg) || 0
   const valorSaca = Number(dado.valorSaca) || 0
-  const { sacas, freteTotal } = calcularSacasEFrete(qtdKg, valorSaca, dado.sacas, dado.freteTotal)
+  const valorTonelada = Number(dado.valorTonelada) || 0
+  const { sacas, freteTotal } = calcularSacasEFrete(
+    qtdKg,
+    valorSaca,
+    dado.sacas,
+    dado.freteTotal,
+    valorTonelada,
+  )
   const comprovantesArquivo =
     dado.comprovantesArquivo === undefined
       ? undefined
@@ -879,6 +891,7 @@ export async function upsertReceitaFrete(dado: {
       qtdKg,
       sacas,
       valorSaca,
+      valorTonelada,
       freteTotal: proprioFazenda ? Number(custoRateioInterno) || freteTotal || 0 : freteTotal,
       valorPedagio: Number(dado.valorPedagio) || 0,
       kmInicial: Number(dado.kmInicial) || 0,

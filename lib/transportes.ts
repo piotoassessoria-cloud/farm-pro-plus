@@ -256,6 +256,8 @@ export type ReceitaFreteDto = {
   qtdKg: number
   sacas: number
   valorSaca: number
+  /** R$/tonelada — quando preenchido, prevalece sobre valorSaca no cálculo. */
+  valorTonelada?: number
   freteTotal: number
   valorPedagio: number
   kmInicial: number
@@ -857,4 +859,8 @@ export function hrefManutencaoPreventiva(placa?: string | null, soAlertas = true
 
 export function calcularSacas(qtdKg: number) {
   return qtdKg / 60
+}
+
+export function calcularToneladas(qtdKg: number) {
+  return qtdKg / 1000
 }

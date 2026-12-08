@@ -183,6 +183,7 @@ export async function sincronizarFreteDeCteEmitido(cteId: string, contaId: strin
     freteTotal: cte.valorPrestacao,
     qtdKg: 0,
     valorSaca: 0,
+    valorTonelada: 0,
     status: 'CONCLUIDA',
     fechado: true,
     tipoOperacao: 'COMERCIAL',

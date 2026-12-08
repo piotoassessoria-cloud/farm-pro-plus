@@ -655,6 +655,7 @@ export async function restaurarBackupSqlite(backup: Partial<BackupSqlite> & Reco
             qtdKg: Number(item.qtdKg) || 0,
             sacas: Number(item.sacas) || 0,
             valorSaca: Number(item.valorSaca) || 0,
+            valorTonelada: Number(item.valorTonelada) || 0,
             freteTotal: Number(item.freteTotal) || 0,
             valorPedagio: Number(item.valorPedagio) || 0,
             kmInicial: Number(item.kmInicial) || 0,
